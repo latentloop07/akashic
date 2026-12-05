@@ -1,0 +1,23 @@
+[package]
+name = "agentlog"
+version = "0.1.0"
+edition = "2024"
+description = "A lifetime, lossless archive of AI coding-agent conversations (Claude Code, Codex)"
+license = "Apache-2.0"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+dirs = "7.0.0"
+hex = "0.4.3"
+libc = "0.2.191"
+rayon = "1.12.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+walkdir = "2.5.1"
+zstd = "0.14.5"
+
+[dev-dependencies]
+tempfile = "3.27.0"
