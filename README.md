@@ -15,6 +15,8 @@
 
 [Install](#install) · [Share a session](#share-a-session) · [Lifetime archive](#lifetime-archive) · [Security](#security) · [Docs](docs/)
 
+[**Watch the launch film · Head of Handoffs**](https://github.com/luna-prompts/akashic/releases/download/v0.1.9/head-of-handoffs-akashic-launch.mp4)
+
 <img src="docs/assets/demo.png" alt="Typing /akashic:share in Claude Code prints a link; pasting it on another machine offers Claude Code, Codex or read-only, and resumes the conversation with the code checked out." width="900">
 
 </div>
