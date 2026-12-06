@@ -25,7 +25,7 @@
   }
 
   var here = location.origin + location.pathname.replace(/[^/]*$/, "");
-  document.getElementById("install").textContent = "curl -fsSL " + here + "install.sh | sh";
+  document.getElementById("install").textContent = "curl -fsSL " + here + "install | sh";
 
   var raw = decodeURIComponent(location.hash.slice(1)).replace(/^\/+/, "").trim();
   var show = function (id) { document.getElementById(id).hidden = false; };

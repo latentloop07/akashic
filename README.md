@@ -40,7 +40,7 @@ byte-exact copy of every conversation, searchable in milliseconds.
 ## Install
 
 ```sh
-curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh
+curl -fsSL https://luna-prompts.github.io/akashic/install | sh
 ```
 
 Run the same command any time to update. The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64

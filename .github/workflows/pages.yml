@@ -26,8 +26,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      # The same script at two addresses: `open` (what shares send) and `install.sh`.
-      - run: cp install.sh site/install.sh && cp install.sh site/open
+      # One script, three addresses: `install` (install / update), `open` (what shares send),
+      # and `install.sh` (older docs).
+      - run: for f in install open install.sh; do cp install.sh "site/$f"; done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
