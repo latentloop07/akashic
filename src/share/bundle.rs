@@ -180,13 +180,13 @@ fn append(tar: &mut tar::Builder<Vec<u8>>, path: &str, data: &[u8]) -> Result<()
 
 /// Archive paths must be relative and stay inside the archive.
 pub fn check_path(path: &str) -> Result<()> {
-    if path.is_empty()
+    let bad = path.is_empty()
         || path.starts_with('/')
-        || path.contains('\\')
-        || path.contains('\0')
-        || path.split('/').any(|c| c == "..")
-        || (path.len() > 1 && path.as_bytes()[1] == b':')
-    {
+        || path.contains(['\\', '\0', ':'])
+        || path
+            .split('/')
+            .any(|c| c.is_empty() || c == "." || c == "..");
+    if bad {
         bail!("unsafe path in bundle: {path}");
     }
     Ok(())
@@ -215,6 +215,9 @@ mod tests {
         assert!(check_path("/abs").is_err());
         assert!(check_path("session/../../x").is_err());
         assert!(check_path("C:/x").is_err());
+        assert!(check_path("session/C:/Users/x").is_err());
+        assert!(check_path("a//b").is_err());
+        assert!(check_path("./a").is_err());
         assert!(check_path("session/ok.jsonl").is_ok());
     }
 }

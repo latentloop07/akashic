@@ -54,14 +54,25 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
             0,
         ),
+        // The password may itself contain `@`: take everything up to the last `@` of the authority.
         r(
             "url_password",
-            r"[a-zA-Z][a-zA-Z0-9+.\-]*://[^/\s:@]+:([^/\s@]{3,})@",
+            r"[a-zA-Z][a-zA-Z0-9+.\-]*://[^/\s:@]+:([^/\s]{3,})@[^/\s@]+",
+            1,
+        ),
+        r(
+            "bearer_token",
+            r"(?i)\bbearer\s+([A-Za-z0-9._~+/=\-]{16,})",
+            1,
+        ),
+        r(
+            "aws_secret_key",
+            r#"(?i)aws_?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})"#,
             1,
         ),
         r(
             "assigned_secret",
-            r#"(?i)\b(?:password|passwd|pwd|secret|client_secret|api[_\-]?key|access[_\-]?key|auth[_\-]?token|secret[_\-]?key|private[_\-]?key|token)\b["']?\s*[:=]\s*["']?([^\s"'`\\,;]{8,})"#,
+            r#"(?i)(?:\b|[a-z0-9]_)(?:password|passwd|pwd|secret|client_secret|api[_\-]?key|access[_\-]?key|auth[_\-]?token|secret[_\-]?key|private[_\-]?key|token)\b["']?\s*[:=]\s*["']?([^\s"'`\\,;]{8,})"#,
             1,
         ),
     ]
@@ -106,7 +117,7 @@ impl Redactor {
             let secretish = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL"]
                 .iter()
                 .any(|w| upper.contains(w));
-            if secretish && value.len() >= 12 && !value.contains('/') && !value.contains(' ') {
+            if secretish && value.len() >= 12 && !value.contains(char::is_whitespace) {
                 self.literals.push((value, "env_secret"));
             }
         }
@@ -203,11 +214,23 @@ impl Redactor {
         if !self.enabled {
             return patch.to_string();
         }
+        // Config files get the full rules (`password: ...` there is a real secret); source code
+        // only the precise token shapes, so ordinary assignments are not mangled.
+        let mut config = false;
         patch
             .split_inclusive('\n')
             .map(|line| {
-                if line.starts_with('+') && !line.starts_with("+++") {
-                    self.scrub_code(line).unwrap_or_else(|| line.to_string())
+                if let Some(path) = line.strip_prefix("+++ ") {
+                    config = is_config_file(path.trim());
+                    return line.to_string();
+                }
+                if line.starts_with('+') {
+                    let cleaned = if config {
+                        self.scrub(line)
+                    } else {
+                        self.scrub_code(line)
+                    };
+                    cleaned.unwrap_or_else(|| line.to_string())
                 } else {
                     line.to_string()
                 }
@@ -218,6 +241,17 @@ impl Redactor {
     pub fn total(&self) -> usize {
         self.counts.values().sum()
     }
+}
+
+/// Files where `key: value` lines are configuration (and so may hold real secrets).
+pub fn is_config_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    matches!(
+        ext,
+        "yml" | "yaml" | "json" | "toml" | "ini" | "cfg" | "conf" | "properties" | "env" | "tfvars"
+    ) || name.starts_with(".env")
+        || name.contains("secret")
 }
 
 /// Apply `f` to every string value in a JSON tree.
@@ -250,6 +284,29 @@ mod tests {
             "{out}"
         );
         assert_eq!(r.total(), 5);
+    }
+
+    #[test]
+    fn scrubs_review_findings() {
+        let mut r = Redactor::new(true);
+        for (input, gone) in [
+            (
+                "Authorization: Bearer abcdefghijklmnop.qrstuvwxyz",
+                "abcdefghijklmnop",
+            ),
+            (
+                "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                "wJalrXUtnFEMI",
+            ),
+            ("postgres://u:p@ss@db.example.com/x", "p@ss"),
+        ] {
+            let out = r.scrub(input).unwrap_or_else(|| input.to_string());
+            assert!(!out.contains(gone), "{input} -> {out}");
+        }
+        let patch = "+++ b/config/secrets.yml\n+db_password: hunter2hunter2\n+++ b/src/a.rs\n+let password = get_pw();\n";
+        let out = r.scrub_patch(patch);
+        assert!(!out.contains("hunter2hunter2"), "{out}");
+        assert!(out.contains("let password = get_pw();"), "{out}");
     }
 
     #[test]

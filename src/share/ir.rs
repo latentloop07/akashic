@@ -195,6 +195,31 @@ pub fn from_claude(jsonl: &str) -> Conversation {
     for e in chain {
         let ts = s(e, "timestamp");
         let ty = s(e, "type").unwrap_or_default();
+        if ty == "attachment" {
+            let a = &e["attachment"];
+            match a.get("type").and_then(Value::as_str) {
+                Some("queued_command") => {
+                    if let Some(p) = s(a, "prompt").filter(|p| !p.trim().is_empty()) {
+                        conv.items.push(Item::User { text: p, ts });
+                    }
+                }
+                Some("file") => {
+                    let name = s(a, "displayPath")
+                        .or_else(|| s(a, "filename"))
+                        .unwrap_or_default();
+                    let body = a
+                        .pointer("/content/file/content")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    conv.items.push(Item::Note {
+                        text: clip(&format!("[The user attached {name}]\n{body}"), NOTE_CAP),
+                        ts,
+                    });
+                }
+                _ => {}
+            }
+            continue;
+        }
         let Some(msg) = e.get("message") else {
             continue;
         };
@@ -208,6 +233,18 @@ pub fn from_claude(jsonl: &str) -> Conversation {
         match ty.as_str() {
             "user" => {
                 if e.get("isMeta").and_then(Value::as_bool).unwrap_or(false) {
+                    // Harness-injected text the model did read (expanded slash commands, skill
+                    // bodies, hook feedback): keep it as context, minus UI-only caveats.
+                    let text = strip_reminders(&collect_text(&content));
+                    if !text.is_empty()
+                        && !text.starts_with("Caveat:")
+                        && !text.starts_with("<local-command-caveat>")
+                    {
+                        conv.items.push(Item::Note {
+                            text: clip(&text, NOTE_CAP),
+                            ts,
+                        });
+                    }
                     continue;
                 }
                 let compact = e
@@ -286,14 +323,44 @@ pub fn from_claude(jsonl: &str) -> Conversation {
     conv
 }
 
+const NOTE_CAP: usize = 16 * 1024;
+
+fn clip(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut c = max;
+    while !text.is_char_boundary(c) {
+        c -= 1;
+    }
+    format!("{} … [{} more bytes]", &text[..c], text.len() - c)
+}
+
 fn push_user(conv: &mut Conversation, text: &str, compact: bool, ts: Option<String>) {
     let text = strip_reminders(text);
     if text.is_empty() {
         return;
     }
-    // Slash-command plumbing and local command output are UI noise, not prompts.
-    if text.starts_with("<command-name>")
-        || text.starts_with("<local-command-stdout>")
+    // A slash command the user typed: keep it as the request it was ("/review PR 42").
+    if text.starts_with("<command-name>") || text.starts_with("<command-message>") {
+        let tag = |t: &str| {
+            text.split(&format!("<{t}>"))
+                .nth(1)
+                .and_then(|r| r.split(&format!("</{t}>")).next())
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string()
+        };
+        let cmd = tag("command-name");
+        let args = tag("command-args");
+        let line = format!("{cmd} {args}").trim().to_string();
+        if !line.is_empty() {
+            conv.items.push(Item::User { text: line, ts });
+        }
+        return;
+    }
+    // Local command output and its caveat are UI noise, not prompts.
+    if text.starts_with("<local-command-stdout>")
         || text.starts_with("<local-command-caveat>")
         || text.starts_with("Caveat: The messages below were generated")
     {
@@ -343,8 +410,51 @@ pub fn active_chain(entries: &[Value]) -> Vec<&Value> {
             break;
         }
     }
-    chain.reverse();
-    chain
+    // Parallel tool calls are stored as a chain of assistant entries (call A -> call B), and each
+    // result points at its own call, so only the last result lies on the walked path. Bring the
+    // others back: user entries holding results for calls on the path.
+    let on_path: std::collections::HashSet<&str> = chain
+        .iter()
+        .filter_map(|e| e.get("uuid").and_then(Value::as_str))
+        .collect();
+    let calls: std::collections::HashSet<&str> = chain
+        .iter()
+        .filter_map(|e| e.pointer("/message/content").and_then(Value::as_array))
+        .flatten()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .filter_map(|b| b.get("id").and_then(Value::as_str))
+        .collect();
+    entries
+        .iter()
+        .filter(|e| {
+            let uuid = e.get("uuid").and_then(Value::as_str);
+            if uuid.is_some_and(|u| on_path.contains(u)) {
+                return true;
+            }
+            let sidechain = e
+                .get("isSidechain")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let parent_on_path = e
+                .get("parentUuid")
+                .and_then(Value::as_str)
+                .is_some_and(|p| on_path.contains(p));
+            let results: Vec<&str> = e
+                .pointer("/message/content")
+                .and_then(Value::as_array)
+                .map(|bs| {
+                    bs.iter()
+                        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+                        .filter_map(|b| b.get("tool_use_id").and_then(Value::as_str))
+                        .collect()
+                })
+                .unwrap_or_default();
+            !sidechain
+                && parent_on_path
+                && !results.is_empty()
+                && results.iter().all(|id| calls.contains(id))
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- Codex -> IR
@@ -468,9 +578,31 @@ pub fn from_codex(jsonl: &str) -> Conversation {
                 }
             }
             Some("compacted") => {
-                if let Some(m) = s(&p, "message").filter(|m| !m.trim().is_empty()) {
-                    conv.items.push(Item::Compaction { text: m, ts });
-                }
+                let text = s(&p, "message")
+                    .filter(|m| !m.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        // Remote compaction keeps a replacement history instead of a summary.
+                        let kept: Vec<String> = p
+                            .get("replacement_history")
+                            .and_then(Value::as_array)
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter(|i| {
+                                        i.get("type").and_then(Value::as_str) == Some("message")
+                                    })
+                                    .map(|i| collect_text(i.get("content").unwrap_or(&Value::Null)))
+                                    .filter(|t| !t.trim().is_empty() && !codex_injected(t))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if kept.is_empty() {
+                            "[Earlier context was compacted by Codex.]".to_string()
+                        } else {
+                            clip(&kept.join("\n\n"), 32 * 1024)
+                        }
+                    });
+                conv.items.push(Item::Compaction { text, ts });
             }
             Some("response_item") => codex_item(&mut conv, &p, ts),
             _ => {}
@@ -622,6 +754,10 @@ pub fn parse_patch(patch: &str) -> Option<Vec<PatchOp>> {
             let mut hunks = Vec::new();
             let (mut old, mut new) = (String::new(), String::new());
             while let Some(l) = lines.peek() {
+                if l.trim() == "*** End of File" {
+                    lines.next();
+                    continue;
+                }
                 if let Some(dest) = l.strip_prefix("*** Move to: ") {
                     move_to = Some(dest.trim().to_string());
                     lines.next();
@@ -631,6 +767,9 @@ pub fn parse_patch(patch: &str) -> Option<Vec<PatchOp>> {
                     break;
                 }
                 let l = lines.next().unwrap_or_default();
+                if l.trim() == "*** End of File" {
+                    continue;
+                }
                 if l.starts_with("@@") {
                     if !old.is_empty() || !new.is_empty() {
                         hunks.push((std::mem::take(&mut old), std::mem::take(&mut new)));
@@ -686,6 +825,8 @@ pub fn make_patch(tool: &Tool) -> Option<String> {
                 p.push('\n');
             }
         }
+        // A patch replaces whole lines; an edit of part of a line would misdescribe the file.
+        Tool::Edit { old, .. } if !old.contains('\n') => return None,
         Tool::Edit { path, old, new } => {
             p.push_str(&format!("*** Update File: {path}\n@@\n"));
             for l in old.lines() {
@@ -771,11 +912,21 @@ pub fn describe_call(tool: &Tool) -> String {
         Tool::WriteFile { path, content } => {
             format!("[wrote {path} ({} lines)]", content.lines().count().max(1))
         }
-        Tool::Edit { path, old, new } => format!(
-            "[edited {path}: {} line(s) -> {} line(s)]",
-            old.lines().count().max(1),
-            new.lines().count().max(1)
-        ),
+        Tool::Edit { path, old, new } => {
+            let short = |t: &str| -> String {
+                let one = t.replace('\n', "⏎");
+                if one.chars().count() > 300 {
+                    one.chars().take(300).collect::<String>() + "…"
+                } else {
+                    one
+                }
+            };
+            format!(
+                "[edited {path}: replaced `{}` with `{}`]",
+                short(old),
+                short(new)
+            )
+        }
         other => match as_shell(other) {
             Some(c) => format!("[ran `{c}`]"),
             None => format!("{other:?}"),
@@ -843,6 +994,112 @@ mod tests {
                 command: "git commit -m 'a b'".into(),
                 workdir: None
             }
+        );
+    }
+
+    fn line(v: Value) -> String {
+        v.to_string() + "\n"
+    }
+
+    #[test]
+    fn parallel_tool_results_all_survive() {
+        // Claude stores parallel calls as a1 -> a2, and each result points at its own call.
+        let t = [
+            json!({"type":"user","uuid":"u1","parentUuid":null,"message":{"role":"user","content":"go"}}),
+            json!({"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"role":"assistant","content":[{"type":"tool_use","id":"tA","name":"Bash","input":{"command":"ls"}}]}}),
+            json!({"type":"assistant","uuid":"a2","parentUuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"tB","name":"Bash","input":{"command":"pwd"}}]}}),
+            json!({"type":"user","uuid":"r1","parentUuid":"a1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tA","content":"out A"}]}}),
+            json!({"type":"user","uuid":"r2","parentUuid":"a2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tB","content":"out B"}]}}),
+            json!({"type":"assistant","uuid":"a3","parentUuid":"r2","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}),
+        ]
+        .into_iter()
+        .map(line)
+        .collect::<String>();
+        let conv = from_claude(&t);
+        let outputs: Vec<&str> = conv
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Output { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(outputs, vec!["out A", "out B"]);
+    }
+
+    #[test]
+    fn keeps_what_the_model_saw() {
+        let t = [
+            json!({"type":"user","uuid":"u1","parentUuid":null,"message":{"role":"user","content":"<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>PR 42 please</command-args>"}}),
+            json!({"type":"user","uuid":"u2","parentUuid":"u1","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"Review the pull request carefully."}]}}),
+            json!({"type":"user","uuid":"u3","parentUuid":"u2","isMeta":true,"message":{"role":"user","content":"Caveat: The messages below were generated by the user"}}),
+            json!({"type":"attachment","uuid":"x1","parentUuid":"u3","attachment":{"type":"queued_command","prompt":"also check tests"}}),
+            json!({"type":"attachment","uuid":"x2","parentUuid":"x1","attachment":{"type":"file","displayPath":"src/a.rs","content":{"file":{"content":"fn a() {}"}}}}),
+            json!({"type":"assistant","uuid":"a1","parentUuid":"x2","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}),
+        ]
+        .into_iter()
+        .map(line)
+        .collect::<String>();
+        let conv = from_claude(&t);
+        assert_eq!(
+            conv.items[0],
+            Item::User {
+                text: "/review PR 42 please".into(),
+                ts: None
+            }
+        );
+        assert!(
+            matches!(&conv.items[1], Item::Note { text, .. } if text.contains("Review the pull request"))
+        );
+        assert!(matches!(&conv.items[2], Item::User { text, .. } if text == "also check tests"));
+        assert!(
+            matches!(&conv.items[3], Item::Note { text, .. } if text.contains("src/a.rs") && text.contains("fn a()"))
+        );
+        assert!(
+            !conv
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Note { text, .. } if text.contains("Caveat")))
+        );
+    }
+
+    #[test]
+    fn patch_with_end_of_file_marker() {
+        let p = "*** Begin Patch\n*** Update File: a.txt\n@@ fn main\n-x\n+y\n*** End of File\n*** End Patch";
+        assert_eq!(
+            parse_patch(p).unwrap(),
+            vec![PatchOp::Update {
+                path: "a.txt".into(),
+                move_to: None,
+                hunks: vec![("x\n".into(), "y\n".into())]
+            }]
+        );
+    }
+
+    #[test]
+    fn partial_line_edits_are_not_patches() {
+        let frag = Tool::Edit {
+            path: "a.rs".into(),
+            old: "foo(1)".into(),
+            new: "foo(2)".into(),
+        };
+        assert!(make_patch(&frag).is_none());
+        assert!(describe_call(&frag).contains("replaced `foo(1)` with `foo(2)`"));
+    }
+
+    #[test]
+    fn codex_remote_compaction_becomes_a_summary() {
+        let t = [
+            json!({"timestamp":"2026-01-01T00:00:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"old stuff"}]}}),
+            json!({"timestamp":"2026-01-01T00:00:01.000Z","type":"compacted","payload":{"message":"","replacement_history":[{"type":"message","role":"user","content":[{"type":"input_text","text":"kept request"}]}]}}),
+            json!({"timestamp":"2026-01-01T00:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"new"}]}}),
+        ]
+        .into_iter()
+        .map(line)
+        .collect::<String>();
+        let conv = from_codex(&t);
+        assert!(
+            matches!(&conv.items[1], Item::Compaction { text, .. } if text.contains("kept request"))
         );
     }
 

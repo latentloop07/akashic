@@ -196,6 +196,13 @@ pub fn build(cfg: &Config, store: &Store, row: &SessionRow, opts: &ShareOptions)
             _ => None,
         })
     });
+    // Saved permission rules can hold exact commands, tokens included.
+    for rule in perms.allow.iter_mut().chain(perms.deny.iter_mut()) {
+        if let Some(clean) = redactor.scrub(rule) {
+            *rule = clean;
+        }
+    }
+    let title = title.map(|t| redactor.scrub(&t).unwrap_or(t));
     let manifest = Manifest {
         format: FORMAT,
         created_at: crate::util::utc_now(),
@@ -279,8 +286,7 @@ fn place(
                         .to_string()
                 }
             });
-            let default_dir =
-                here.join(m.origin.project_name.as_deref().unwrap_or("shared-project"));
+            let default_dir = here.join(safe_dir_name(m.origin.project_name.as_deref()));
             // A matching clone in --dir, the current directory, or ./<project> (opened before).
             let mut candidates = vec![opts.dir.clone().unwrap_or_else(|| here.clone())];
             if opts.dir.is_none() {
@@ -337,6 +343,22 @@ fn place(
         map.add(o, &cwd.to_string_lossy());
     }
     Ok((cwd, map))
+}
+
+/// A single, ordinary folder name from untrusted share data.
+fn safe_dir_name(name: Option<&str>) -> String {
+    let n = name.unwrap_or("").trim();
+    let ok = !n.is_empty()
+        && n.len() <= 100
+        && !n.starts_with('.')
+        && !n.starts_with('-')
+        && n.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ' | '@' | '+'));
+    if ok {
+        n.to_string()
+    } else {
+        "shared-project".to_string()
+    }
 }
 
 fn installed_version(cmd: &str) -> Option<String> {
@@ -484,11 +506,13 @@ pub fn open(cfg: &Config, bundle: &Bundle, opts: &OpenOptions) -> Result<Opened>
             };
             let mut text = map.apply_jsonl(&main, fix);
             // Tell the model where it is now.
-            let last = text
+            // Attach the note to the active branch's leaf, not just the last line in the file.
+            let entries: Vec<Value> = text
                 .lines()
-                .rev()
                 .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .find(|v| matches!(v["type"].as_str(), Some("user" | "assistant")))
+                .collect();
+            let last = ir::active_chain(&entries)
+                .last()
                 .and_then(|v| v["uuid"].as_str().map(str::to_string));
             text.push_str(
                 &json!({
@@ -510,6 +534,7 @@ pub fn open(cfg: &Config, bundle: &Bundle, opts: &OpenOptions) -> Result<Opened>
                 if rel == "transcript.jsonl" {
                     continue;
                 }
+                bundle::check_path(rel)?;
                 let dest = side.join(rel);
                 std::fs::create_dir_all(dest.parent().unwrap_or(&side))?;
                 let data = if rel.ends_with(".jsonl") {
@@ -527,46 +552,13 @@ pub fn open(cfg: &Config, bundle: &Bundle, opts: &OpenOptions) -> Result<Opened>
             path
         }
         ("codex", Target::Codex) => {
-            let mut start = None;
-            let mut text = map.apply_jsonl(&main, |v| {
-                if v["type"] == "session_meta" {
-                    v["payload"]["id"] = json!(session_id);
-                    if v["payload"].get("session_id").is_some() {
-                        v["payload"]["session_id"] = json!(session_id);
-                    }
-                    v["payload"]["cwd"] = json!(cwd_s);
-                    start = v["timestamp"].as_str().map(str::to_string);
-                }
-                if v["type"] == "turn_context" {
-                    v["payload"]["cwd"] = json!(cwd_s);
-                }
-                // Encrypted reasoning is bound to the sharer's account; the readable summaries
-                // stay in the session as reasoning events.
-                if v["type"] == "response_item" && v["payload"]["type"] == "reasoning" {
-                    *v = Value::Null;
-                }
-            });
-            text = text
-                .lines()
-                .filter(|l| *l != "null")
-                .collect::<Vec<_>>()
-                .join("\n")
-                + "\n";
-            text.push_str(
-                &json!({
-                    "timestamp": crate::util::utc_now_millis(), "type": "response_item",
-                    "payload": { "type": "message", "role": "user",
-                                 "content": [{ "type": "input_text", "text": note }] }
-                })
-                .to_string(),
-            );
-            text.push('\n');
-            let stamp: String = start
-                .unwrap_or_else(crate::util::utc_now_millis)
-                .chars()
-                .take(19)
-                .map(|c| if c == ':' { '-' } else { c })
-                .collect();
+            let (text, start) =
+                native::codex_import(&main, &m.native_id, &session_id, &cwd_s, &map, &note);
+            let stamp = start
+                .as_deref()
+                .and_then(crate::util::stamp19)
+                .unwrap_or_else(|| crate::util::utc_now()[..19].to_string())
+                .replace(':', "-");
             let name = format!("rollout-{stamp}-{session_id}.jsonl");
             let path = convert::codex_day_dir(&cfg.codex_home, &name).join(name);
             write_new(&path, text.as_bytes())?;
@@ -584,6 +576,7 @@ pub fn open(cfg: &Config, bundle: &Bundle, opts: &OpenOptions) -> Result<Opened>
                 // Persisted outputs referenced by path must exist where the paths now point.
                 let files_dir = cfg.home.join("opened").join(&session_id).join("files");
                 for (rel, data) in bundle.session_files() {
+                    bundle::check_path(rel)?;
                     if rel.starts_with("tool-results/") || rel.starts_with("subagents/") {
                         let dest = files_dir.join(rel);
                         std::fs::create_dir_all(dest.parent().unwrap_or(&files_dir))?;
@@ -779,7 +772,11 @@ fn apply_permissions(
                 )),
                 None => {}
             }
-            if let Some(a) = p.codex_approval.as_deref().filter(|a| *a != "never") {
+            if let Some(a) = p
+                .codex_approval
+                .as_deref()
+                .filter(|a| matches!(*a, "untrusted" | "on-request" | "on-failure"))
+            {
                 launch.extend(["--ask-for-approval".into(), a.into()]);
             }
         }

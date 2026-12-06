@@ -208,7 +208,12 @@ enum Command {
         /// Skip the zsh integration (paste a link, press Enter)
         #[arg(long)]
         no_shell: bool,
+        /// Skip the background sync
+        #[arg(long)]
+        no_service: bool,
     },
+    /// Check that everything akashic relies on is in place, and how to fix what is not.
+    Doctor,
     /// Entry points for agent hooks (used by the plugins `setup` installs).
     #[command(hide = true)]
     Hook {
@@ -304,16 +309,48 @@ fn run() -> Result<()> {
             no_claude,
             no_links,
             no_shell,
+            no_service,
         } => {
             use akashic::setup;
+            ui::header(if uninstall {
+                "remove integrations"
+            } else {
+                "setup"
+            });
             let mut steps: Vec<(&str, Result<String>)> = Vec::new();
+            if !no_service {
+                steps.push((
+                    "background sync",
+                    if uninstall {
+                        akashic::service::uninstall()
+                    } else if dry_run {
+                        Ok("would install the background sync (every 5 minutes)".into())
+                    } else {
+                        match sync::sync(&cfg, SourceFilter::All)
+                            .and_then(|_| akashic::service::install(&cfg, 300, false))
+                        {
+                            Ok(_) => Ok("Background sync: archiving every 5 minutes".into()),
+                            // Not fatal: containers and minimal Linux installs have no user
+                            // service manager. Everything else still works.
+                            Err(e) => {
+                                ui::warn(&format!(
+                                    "Background sync unavailable here ({e:#}); run `akashic sync` regularly or keep `akashic watch` running"
+                                ));
+                                Ok("Archive created".into())
+                            }
+                        }
+                    },
+                ));
+            }
             if !no_claude {
                 steps.push((
                     "Claude Code",
                     if uninstall {
                         setup::uninstall_claude_plugin()
-                    } else {
+                    } else if which_on_path("claude") || dry_run {
                         setup::install_claude_plugin(&cfg.home, dry_run)
+                    } else {
+                        Ok("Claude Code not installed; skipped its plugin".into())
                     },
                 ));
             }
@@ -340,14 +377,40 @@ fn run() -> Result<()> {
             let mut failed = false;
             for (name, r) in steps {
                 match r {
-                    Ok(msg) => println!("✓ {msg}"),
+                    Ok(msg) => ui::ok(&msg),
                     Err(e) => {
                         failed = true;
-                        println!("✗ {name}: {e:#}")
+                        ui::fail(&format!("{name}: {e:#}"))
                     }
                 }
             }
+            eprintln!();
             if failed {
+                std::process::exit(1);
+            }
+            if !uninstall && !dry_run {
+                ui::note("Check everything any time with: akashic doctor");
+                eprintln!();
+            }
+        }
+        Command::Doctor => {
+            use akashic::setup::{self, Health};
+            ui::header("doctor");
+            let checks = setup::doctor(&cfg);
+            let width = checks.iter().map(|c| c.name.len()).max().unwrap_or(10);
+            for c in &checks {
+                let mark = match c.health {
+                    Health::Ok => ui::green("✓"),
+                    Health::Missing => ui::yellow("○"),
+                    Health::Broken => ui::red("✗"),
+                };
+                eprintln!("  {mark} {:<width$}  {}", c.name, ui::dim(&c.detail));
+                if let Some(fix) = &c.fix {
+                    eprintln!("    {:<width$}  → {}", "", ui::accent(fix));
+                }
+            }
+            eprintln!();
+            if checks.iter().any(|c| c.health == Health::Broken) {
                 std::process::exit(1);
             }
         }
@@ -636,6 +699,11 @@ fn run() -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn which_on_path(cmd: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
 
 fn print_report(r: &SyncReport) {

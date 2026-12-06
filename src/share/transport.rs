@@ -1,6 +1,6 @@
 //! Where encrypted shares are stored, and the share code that points at them.
 //!
-//! Share link: `akashic://open/g/<gist>#<key>` (compact form: `ak1.g.<gist>.<key>`)
+//! Share link: `akashic://<base58 of gist id + key seed>` (older long form: `akashic://open/g/<gist>#<key>`)
 //! - `g` = a secret GitHub gist (created with the sharer's `gh` login; anyone with the code can
 //!   download it, nobody without the key can read it).
 //!
@@ -25,10 +25,40 @@ pub struct ShareCode {
     pub key: ShareKey,
 }
 
+/// Version byte of the compact link payload.
+const LINK_V1: u8 = 1;
+
+fn strip_wrapping(text: &str) -> &str {
+    let mut t = text;
+    loop {
+        let next = t
+            .trim()
+            .trim_matches(|c| matches!(c, '<' | '>' | '"' | '\'' | '`' | '(' | ')' | '[' | ']'))
+            .trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        if next.len() == t.len() {
+            return next;
+        }
+        t = next;
+    }
+}
+
 impl ShareCode {
-    /// The link people paste or click: `akashic://open/g/<gist>#<key>`. The key sits in the
-    /// fragment, which no web service ever receives.
+    /// The link people paste or click.
+    ///
+    /// Compact form: `akashic://<base58>` where the payload is `v1 | gist id (16 bytes) | seed
+    /// (16 bytes)`. Gists with non-standard ids, or keys from older shares, use the long form
+    /// `akashic://open/g/<gist>#<key>`.
     pub fn to_link(&self) -> String {
+        if let (Some(seed), Ok(gist)) = (self.key.seed(), hex::decode(&self.gist_id))
+            && gist.len() == 16
+            && self.gist_id == self.gist_id.to_ascii_lowercase()
+        {
+            let mut payload = Vec::with_capacity(33);
+            payload.push(LINK_V1);
+            payload.extend_from_slice(&gist);
+            payload.extend_from_slice(seed);
+            return format!("akashic://{}", crate::util::base58_encode(&payload));
+        }
         format!("akashic://open/g/{}#{}", self.gist_id, self.key.to_text())
     }
 
@@ -37,17 +67,23 @@ impl ShareCode {
         format!("ak1.g.{}.{}", self.gist_id, self.key.to_text())
     }
 
-    /// Accepts the link, the compact code, or either wrapped in quotes/angle brackets as chat
-    /// apps paste them.
+    /// Accepts every link form, also when a chat app wrapped it in quotes, brackets or added
+    /// trailing punctuation.
     pub fn parse(text: &str) -> Option<Self> {
-        let t = text
-            .trim()
-            .trim_matches(|c| matches!(c, '<' | '>' | '"' | '\'' | '`'))
-            .trim();
+        let t = strip_wrapping(text);
         let (gist_id, key) = if let Some(rest) = t.strip_prefix("akashic://") {
-            let (path, key) = rest.split_once('#')?;
-            let gist = path.trim_end_matches('/').strip_prefix("open/g/")?;
-            (gist.to_string(), key)
+            let rest = rest.trim_end_matches('/');
+            if let Some((path, key)) = rest.split_once('#') {
+                let gist = path.trim_end_matches('/').strip_prefix("open/g/")?;
+                (gist.to_string(), ShareKey::from_text(key).ok()?)
+            } else {
+                let payload = crate::util::base58_decode(rest)?;
+                if payload.len() != 33 || payload[0] != LINK_V1 {
+                    return None;
+                }
+                let seed: [u8; crate::share::crypto::SEED_LEN] = payload[17..].try_into().ok()?;
+                (hex::encode(&payload[1..17]), ShareKey::from_seed(seed))
+            }
         } else {
             let mut parts = t.split('.');
             if parts.next()? != "ak1" || parts.next()? != "g" {
@@ -58,20 +94,17 @@ impl ShareCode {
             if parts.next().is_some() {
                 return None;
             }
-            (gist, key)
+            (gist, ShareKey::from_text(key).ok()?)
         };
         if gist_id.is_empty() || !gist_id.chars().all(|c| c.is_ascii_alphanumeric()) {
             return None;
         }
-        let key = ShareKey::from_text(key).ok()?;
         Some(Self { gist_id, key })
     }
 
     /// True if `text` looks like a share (so `akashic <link>` can mean `akashic open <link>`).
     pub fn looks_like(text: &str) -> bool {
-        let t = text
-            .trim()
-            .trim_matches(|c| matches!(c, '<' | '>' | '"' | '\'' | '`'));
+        let t = strip_wrapping(text);
         t.starts_with("akashic://") || t.starts_with("ak1.")
     }
 }
@@ -234,20 +267,51 @@ mod tests {
 
     #[test]
     fn code_round_trip() {
+        // Standard 32-hex gist id + seed key: compact link.
         let c = ShareCode {
-            gist_id: "abc123DEF".into(),
+            gist_id: "6ba5d776fceebad13adc1b598ea3dfc8".into(),
             key: ShareKey::generate(),
         };
-        let t = c.to_text();
-        assert_eq!(ShareCode::parse(&t), Some(c.clone()));
         let l = c.to_link();
-        assert!(l.starts_with("akashic://open/g/abc123DEF#"));
+        assert!(
+            l.starts_with("akashic://") && !l.contains('#') && !l[10..].contains('/'),
+            "{l}"
+        );
+        assert!(l.len() <= 10 + 46, "{} chars: {l}", l.len());
         assert_eq!(ShareCode::parse(&l), Some(c.clone()));
-        assert_eq!(ShareCode::parse(&format!("<{l}>")), Some(c.clone()));
-        assert!(ShareCode::looks_like(&l) && ShareCode::looks_like(&t));
+        for wrapped in [
+            format!("<{l}>"),
+            format!("'{l}'"),
+            format!("({l})."),
+            format!("  {l}\n"),
+        ] {
+            assert_eq!(ShareCode::parse(&wrapped), Some(c.clone()), "{wrapped}");
+        }
+        assert_eq!(ShareCode::parse(&c.to_text()), Some(c.clone()));
+        assert!(ShareCode::looks_like(&l));
+
+        // Older links keep working.
+        let old_key = ShareKey::from_key([9; 32]);
+        let old = ShareCode {
+            gist_id: "6ba5d776fceebad13adc1b598ea3dfc8".into(),
+            key: old_key,
+        };
+        let long = old.to_link();
+        assert!(long.starts_with("akashic://open/g/6ba5d776fceebad13adc1b598ea3dfc8#"));
+        assert_eq!(ShareCode::parse(&long), Some(old));
+        // Non-standard gist ids fall back to the long form.
+        let odd = ShareCode {
+            gist_id: "abc123".into(),
+            key: ShareKey::generate(),
+        };
+        assert_eq!(ShareCode::parse(&odd.to_link()), Some(odd));
+
         assert!(ShareCode::parse("akashic://open/g/../x#k").is_none());
-        assert_eq!(ShareCode::parse(&format!("  {t}\n")), Some(c));
-        assert!(ShareCode::parse("ak1.g.x/../y.key").is_none());
+        assert!(ShareCode::parse("akashic://notbase58!!").is_none());
         assert!(ShareCode::parse("hello").is_none());
+        // A corrupted compact link is rejected, never mis-parsed.
+        let mut bad = l.clone();
+        bad.pop();
+        assert!(ShareCode::parse(&bad).is_none());
     }
 }

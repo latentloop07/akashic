@@ -241,6 +241,18 @@ pub fn status(cfg: &Config) -> Result<String> {
     Ok(format!("{state}\nlog ({}):\n{tail}", log.display()))
 }
 
+/// Whether the background sync is registered with the OS.
+pub fn is_installed() -> bool {
+    if cfg!(target_os = "macos") {
+        let domain = format!("gui/{}/{LABEL}", unsafe { libc::getuid() });
+        run(Command::new("launchctl").args(["print", &domain])).is_ok()
+    } else if cfg!(target_os = "linux") {
+        run(Command::new("systemctl").args(["--user", "is-enabled", "akashic-sync.timer"])).is_ok()
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

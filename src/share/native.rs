@@ -210,6 +210,19 @@ pub fn clean_codex(
                 sandbox = Some(s.to_string());
             }
         }
+        match v.get("type").and_then(Value::as_str) {
+            // The sharer's environment (connected apps, skills, file-system layout): private, and
+            // wrong for the opener, whose Codex records its own on the next turn.
+            Some("world_state") => continue,
+            Some("session_meta") => {
+                if let Some(p) = v.get_mut("payload").and_then(Value::as_object_mut) {
+                    for k in ["creator_account_id", "creator_user_id", "account_scoped"] {
+                        p.remove(k);
+                    }
+                }
+            }
+            _ => {}
+        }
         redactor.scrub_json(&mut v);
         out.push_str(&v.to_string());
         out.push('\n');
@@ -241,17 +254,31 @@ impl PathMap {
         let mut i = 0;
         let bytes = s.as_bytes();
         'outer: while i < s.len() {
-            for (from, to) in &self.0 {
-                if bytes[i..].starts_with(from.as_bytes()) {
-                    let end = i + from.len();
-                    // Only whole path components: next char must end the component.
-                    let next = s[end..].chars().next();
-                    if next
-                        .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '-' || c == '.'))
-                    {
-                        out.push_str(to);
-                        i = end;
-                        continue 'outer;
+            // Only at the start of a path: not inside a URL or a longer path (`/srv/app`).
+            let prev = s[..i].chars().next_back();
+            let starts_path = match prev {
+                None => true,
+                Some('/') => s[..i].ends_with("file://"),
+                Some(c) => !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~' | '$')),
+            };
+            if starts_path {
+                for (from, to) in &self.0 {
+                    if bytes[i..].starts_with(from.as_bytes()) {
+                        let end = i + from.len();
+                        // Whole components only; a sentence-ending `.` still ends the path.
+                        let mut rest = s[end..].chars();
+                        let ends = match rest.next() {
+                            None => true,
+                            Some('.') => rest.next().is_none_or(|c| {
+                                c.is_whitespace() || matches!(c, '"' | '\'' | ')' | '`')
+                            }),
+                            Some(c) => !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')),
+                        };
+                        if ends {
+                            out.push_str(to);
+                            i = end;
+                            continue 'outer;
+                        }
                     }
                 }
             }
@@ -290,6 +317,121 @@ pub fn claude_project_dir(cwd: &str) -> String {
     cwd.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect()
+}
+
+/// Re-home a Codex rollout under a new thread id and working directory.
+///
+/// Current Codex ("paginated" history) numbers every line (`ordinal`) and every response item
+/// (`metadata.history_sequence`) contiguously and repeats the thread id across events, so lines
+/// cannot simply be removed or appended: ordinals and sequences are renumbered, and every
+/// reference to the old thread id is rewritten. Encrypted reasoning is dropped (it is bound to
+/// the sharer's account; its readable summary stays as reasoning events).
+pub fn codex_import(
+    jsonl: &str,
+    old_id: &str,
+    new_id: &str,
+    cwd: &str,
+    map: &PathMap,
+    note: &str,
+) -> (String, Option<String>) {
+    let mut rows: Vec<Value> = Vec::new();
+    let mut start = None;
+    for line in jsonl.lines() {
+        let Ok(mut v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let ty = v["type"].as_str().unwrap_or("").to_string();
+        if ty == "response_item" && v["payload"]["type"] == "reasoning" {
+            continue;
+        }
+        map.apply_json(&mut v);
+        walk_strings(&mut v, &mut |s| {
+            if s.contains(old_id) {
+                *s = s.replace(old_id, new_id);
+            }
+        });
+        match ty.as_str() {
+            "session_meta" => {
+                let p = &mut v["payload"];
+                p["id"] = json!(new_id);
+                if p.get("session_id").is_some() {
+                    p["session_id"] = json!(new_id);
+                }
+                p["cwd"] = json!(cwd);
+                if p.get("runtime_workspace_roots").is_some() {
+                    p["runtime_workspace_roots"] = json!([cwd]);
+                }
+                start = v["timestamp"].as_str().map(str::to_string);
+            }
+            "turn_context" => v["payload"]["cwd"] = json!(cwd),
+            _ => {}
+        }
+        rows.push(v);
+    }
+    let paginated = rows.iter().any(|r| r.get("ordinal").is_some());
+    // The handoff note, as a user message the model reads on resume.
+    rows.push(json!({
+        "timestamp": crate::util::utc_now_millis(),
+        "type": "response_item",
+        "payload": { "type": "message", "role": "user",
+                     "content": [{ "type": "input_text", "text": note }] }
+    }));
+    if paginated {
+        // Contiguous history sequences across kept response items.
+        let mut seq_map: Vec<(i64, i64)> = Vec::new();
+        let mut next = rows
+            .iter()
+            .filter_map(|r| {
+                r.pointer("/metadata/history_sequence")
+                    .and_then(Value::as_i64)
+            })
+            .min()
+            .unwrap_or(0);
+        let last_meta = rows.iter().rev().find_map(|r| r.get("metadata").cloned());
+        for r in rows.iter_mut().filter(|r| r["type"] == "response_item") {
+            if let Some(old) = r
+                .pointer("/metadata/history_sequence")
+                .and_then(Value::as_i64)
+            {
+                seq_map.push((old, next));
+            } else {
+                let mut meta = last_meta.clone().unwrap_or_else(|| json!({}));
+                meta["client_authored"] = json!(true);
+                r["metadata"] = meta;
+            }
+            r["metadata"]["history_sequence"] = json!(next);
+            next += 1;
+        }
+        let remap = |old: i64| {
+            seq_map
+                .iter()
+                .filter(|(o, _)| *o <= old)
+                .map(|(_, n)| *n)
+                .max()
+                .unwrap_or(old)
+        };
+        let total = next - 1;
+        for r in rows.iter_mut() {
+            if let Some(s) = r
+                .pointer("/metadata/sampled_through_sequence")
+                .and_then(Value::as_i64)
+            {
+                let is_new = r["metadata"]["client_authored"] == true
+                    && r["payload"]["content"][0]["text"] == note;
+                r["metadata"]["sampled_through_sequence"] =
+                    json!(if is_new { total } else { remap(s) });
+            }
+        }
+        for (i, r) in rows.iter_mut().enumerate() {
+            r["ordinal"] = json!(i);
+        }
+    }
+    let mut out = String::with_capacity(jsonl.len());
+    for r in &rows {
+        out.push_str(&r.to_string());
+        out.push('\n');
+    }
+    (out, start)
 }
 
 #[cfg(test)]
@@ -344,6 +486,16 @@ mod tests {
             Some("/Users/alicex/y")
         );
         assert!(m.apply_str("nothing here").is_none());
+        // Never inside URLs or longer paths; sentence punctuation still ends a path.
+        let mut m2 = PathMap::default();
+        m2.add("/app", "/Users/bob/proj");
+        assert_eq!(
+            m2.apply_str(
+                "see https://github.com/acme/app and /srv/app, then /app. Also (/app) and file:///app/x"
+            )
+            .unwrap(),
+            "see https://github.com/acme/app and /srv/app, then /Users/bob/proj. Also (/Users/bob/proj) and file:///Users/bob/proj/x"
+        );
     }
 
     #[test]

@@ -33,7 +33,7 @@ pub fn green(s: &str) -> String {
 pub fn yellow(s: &str) -> String {
     paint("33", s)
 }
-fn red(s: &str) -> String {
+pub fn red(s: &str) -> String {
     paint("31", s)
 }
 pub fn accent(s: &str) -> String {
@@ -41,6 +41,20 @@ pub fn accent(s: &str) -> String {
 }
 pub fn link(s: &str) -> String {
     paint("4;38;5;117", s)
+}
+
+/// One line of untrusted text with control characters (terminal escapes included) removed.
+pub fn plain(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// Untrusted multi-line text: keeps newlines and tabs, drops other control characters.
+pub fn plain_keep_lines(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect()
 }
 
 /// The brand line that opens every screen.
@@ -154,5 +168,7 @@ mod tests {
         assert_eq!(epoch_secs("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(epoch_secs("2026-01-02T03:04:05.123Z"), Some(1_767_323_045));
         assert_eq!(ago("1999-03-04T00:00:00Z"), "1999-03-04");
+        assert_eq!(plain("a\x1b]52;c;ZXZpbA==\x07b"), "a ]52;c;ZXZpbA== b");
+        assert_eq!(plain_keep_lines("x\n\x1b[2Jy"), "x\n[2Jy");
     }
 }

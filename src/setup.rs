@@ -63,7 +63,7 @@ end run
     );
     if dry_run {
         return Ok(format!(
-            "would create {} handling akashic:// links:\n{script}",
+            "would register {} for akashic:// links",
             app.display()
         ));
     }
@@ -137,15 +137,33 @@ fn desktop_file() -> Result<PathBuf> {
 pub fn install_link_handler(dry_run: bool) -> Result<String> {
     let path = desktop_file()?;
     let bin = exe()?;
-    let q = shell_quote(&bin.to_string_lossy());
-    // %u is passed as a separate argument to sh, never interpolated into the script.
+    let wrapper = dirs::home_dir()
+        .context("no home directory")?
+        .join(".akashic/integrations/open-link.sh");
+    // The link arrives as "$1" and is passed as one argument; it is never interpreted by a shell.
+    let script = format!(
+        "#!/bin/sh\nAK={}\nfor t in x-terminal-emulator gnome-terminal konsole xfce4-terminal kitty alacritty xterm; do\n  if command -v \"$t\" >/dev/null 2>&1; then\n    case \"$t\" in\n      gnome-terminal) exec \"$t\" -- \"$AK\" open \"$1\" ;;\n      *) exec \"$t\" -e \"$AK\" open \"$1\" ;;\n    esac\n  fi\ndone\nexec \"$AK\" open \"$1\"\n",
+        shell_quote(&bin.to_string_lossy())
+    );
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Akashic Links\nNoDisplay=true\n\
-         Exec=sh -c 'exec x-terminal-emulator -e {q} open \"$1\"' akashic %u\n\
-         MimeType=x-scheme-handler/akashic;\n"
+        "[Desktop Entry]\nType=Application\nName=Akashic Links\nNoDisplay=true\nExec=\"{}\" %u\nMimeType=x-scheme-handler/akashic;\n",
+        wrapper
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
     );
     if dry_run {
-        return Ok(format!("would write {}:\n{entry}", path.display()));
+        return Ok(format!(
+            "would write {} and {}",
+            wrapper.display(),
+            path.display()
+        ));
+    }
+    std::fs::create_dir_all(wrapper.parent().unwrap_or(std::path::Path::new(".")))?;
+    std::fs::write(&wrapper, script)?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))?;
     }
     std::fs::create_dir_all(path.parent().unwrap_or(std::path::Path::new(".")))?;
     std::fs::write(&path, entry)?;
@@ -328,9 +346,13 @@ _akashic_accept_line() {{
   if [[ "$line" == akashic://* || "$line" == ak1.g.* ]] && [[ "$line" != *[[:space:]]* ]]; then
     BUFFER="{bin} open ${{(q)line}}"
   fi
-  zle .accept-line
+  zle _akashic_prev_accept_line
 }}
-zle -N accept-line _akashic_accept_line
+# Keep whatever accept-line was defined before (other plugins wrap it too); load only once.
+if (( ! ${{+widgets[_akashic_prev_accept_line]}} )); then
+  zle -A accept-line _akashic_prev_accept_line
+  zle -N accept-line _akashic_accept_line
+fi
 "#
     )
 }
@@ -416,4 +438,258 @@ pub fn uninstall_shell() -> Result<String> {
     }
     std::fs::write(&rc, out.join("\n") + "\n")?;
     Ok(format!("removed the akashic line from {}", rc.display()))
+}
+
+// ---------------------------------------------------------------- doctor
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Health {
+    Ok,
+    /// Works without it, but a feature is unavailable.
+    Missing,
+    Broken,
+}
+
+pub struct Check {
+    pub health: Health,
+    pub name: &'static str,
+    pub detail: String,
+    /// What to run to fix it.
+    pub fix: Option<String>,
+}
+
+fn which(cmd: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|p| {
+        std::env::split_paths(&p)
+            .map(|d| d.join(cmd))
+            .find(|c| c.is_file())
+    })
+}
+
+fn quiet_ok(cmd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(cmd).args(args).output().ok()?;
+    out.status.success().then(|| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })
+}
+
+/// Everything akashic relies on, and how to fix what is missing.
+pub fn doctor(cfg: &crate::config::Config) -> Vec<Check> {
+    let mut v = Vec::new();
+    let mut push = |health, name, detail: String, fix: Option<&str>| {
+        v.push(Check {
+            health,
+            name,
+            detail,
+            fix: fix.map(str::to_string),
+        })
+    };
+    let me = exe().ok();
+    match which("akashic") {
+        Some(p) if p.canonicalize().ok() == me => push(
+            Health::Ok,
+            "akashic",
+            format!("{} (v{})", p.display(), env!("CARGO_PKG_VERSION")),
+            None,
+        ),
+        Some(p) => push(
+            Health::Broken,
+            "akashic",
+            format!("PATH finds a different copy at {}", p.display()),
+            Some("reinstall, or put the right copy first on PATH"),
+        ),
+        None => push(
+            Health::Broken,
+            "akashic",
+            "not on PATH".into(),
+            Some("add ~/.cargo/bin to PATH (e.g. in ~/.zshrc)"),
+        ),
+    }
+    match crate::store::Store::open(&cfg.db_path()).and_then(|s| s.stats()) {
+        Ok(st) => {
+            let sessions: i64 = st.sessions_by_source.iter().map(|(_, n)| n).sum();
+            push(
+                Health::Ok,
+                "archive",
+                format!(
+                    "{sessions} sessions, {} messages in {}",
+                    st.messages,
+                    cfg.home.display()
+                ),
+                None,
+            )
+        }
+        Err(e) => push(
+            Health::Broken,
+            "archive",
+            format!("{e:#}"),
+            Some("akashic sync"),
+        ),
+    }
+    if crate::service::is_installed() {
+        push(
+            Health::Ok,
+            "background sync",
+            "running every 5 minutes".into(),
+            None,
+        )
+    } else {
+        push(
+            Health::Missing,
+            "background sync",
+            "not installed: Claude Code deletes transcripts after 30 days".into(),
+            Some("akashic setup"),
+        )
+    }
+    match which("claude") {
+        None => push(Health::Missing, "Claude Code", "not installed".into(), None),
+        Some(_) => {
+            let listed = quiet_ok("claude", &["plugin", "list"]).unwrap_or_default();
+            let enabled = listed
+                .split("❯")
+                .find(|b| b.contains("akashic@akashic"))
+                .is_some_and(|b| b.contains("enabled"));
+            if enabled {
+                push(
+                    Health::Ok,
+                    "Claude Code",
+                    "/akashic:share is available".into(),
+                    None,
+                )
+            } else {
+                push(
+                    Health::Missing,
+                    "Claude Code",
+                    "the /akashic:share plugin is not enabled".into(),
+                    Some("akashic setup"),
+                )
+            }
+        }
+    }
+    match which("codex") {
+        Some(_) => push(
+            Health::Ok,
+            "Codex",
+            "share with: !akashic share".into(),
+            None,
+        ),
+        None => push(
+            Health::Missing,
+            "Codex",
+            "not installed (optional)".into(),
+            None,
+        ),
+    }
+    match (which("gh"), quiet_ok("gh", &["auth", "status"])) {
+        (Some(_), Some(_)) => push(
+            Health::Ok,
+            "GitHub CLI",
+            "signed in: sharing by link works".into(),
+            None,
+        ),
+        (Some(_), None) => push(
+            Health::Missing,
+            "GitHub CLI",
+            "not signed in: sharing by link needs it (opening does not)".into(),
+            Some("gh auth login"),
+        ),
+        (None, _) => push(
+            Health::Missing,
+            "GitHub CLI",
+            "not installed: sharing by link needs it (opening does not)".into(),
+            Some("brew install gh && gh auth login"),
+        ),
+    }
+    match which("git") {
+        Some(_) => push(
+            Health::Ok,
+            "git",
+            "code can travel with shares".into(),
+            None,
+        ),
+        None => push(
+            Health::Missing,
+            "git",
+            "not installed: shares open without code".into(),
+            None,
+        ),
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app = link_handler_path().ok();
+        if app.as_ref().is_some_and(|a| a.exists()) {
+            push(
+                Health::Ok,
+                "links",
+                "akashic:// links open in Terminal".into(),
+                None,
+            )
+        } else {
+            push(
+                Health::Missing,
+                "links",
+                "akashic:// links are not clickable".into(),
+                Some("akashic setup"),
+            )
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if desktop_file().is_ok_and(|p| p.exists()) {
+            push(
+                Health::Ok,
+                "links",
+                "akashic:// links open in a terminal".into(),
+                None,
+            )
+        } else {
+            push(
+                Health::Missing,
+                "links",
+                "akashic:// links are not clickable".into(),
+                Some("akashic setup"),
+            )
+        }
+    }
+    let shell = std::env::var("SHELL").unwrap_or_default();
+    if shell.ends_with("zsh") {
+        let installed = zsh_files()
+            .ok()
+            .and_then(|(rc, _)| std::fs::read_to_string(rc).ok())
+            .is_some_and(|t| t.contains(RC_MARKER));
+        if installed {
+            push(
+                Health::Ok,
+                "zsh",
+                "paste a link and press Enter to open it".into(),
+                None,
+            )
+        } else {
+            push(
+                Health::Missing,
+                "zsh",
+                "pasting a bare link does nothing; use `akashic <link>`".into(),
+                Some("akashic setup"),
+            )
+        }
+    } else {
+        push(
+            Health::Missing,
+            "shell",
+            format!(
+                "{} has no paste integration; use `akashic <link>`",
+                if shell.is_empty() {
+                    "this shell"
+                } else {
+                    &shell
+                }
+            ),
+            None,
+        )
+    }
+    v
 }

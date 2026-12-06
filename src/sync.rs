@@ -84,7 +84,37 @@ struct Work {
 }
 
 pub fn sync(cfg: &Config, filter: SourceFilter) -> Result<SyncReport> {
-    let _lock = acquire_lock(cfg)?;
+    let lock = acquire_lock(cfg)?;
+    sync_locked(cfg, filter, lock)
+}
+
+/// Sync, but give up waiting for another sync after `wait`. Returns `None` if it gave up (the
+/// archive is then only as fresh as the other sync makes it).
+pub fn sync_within(
+    cfg: &Config,
+    filter: SourceFilter,
+    wait: Duration,
+) -> Result<Option<SyncReport>> {
+    fs::create_dir_all(&cfg.home)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cfg.home.join("sync.lock"))?;
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return sync_locked(cfg, filter, file).map(Some),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(200))
+            }
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+}
+
+fn sync_locked(cfg: &Config, filter: SourceFilter, _lock: File) -> Result<SyncReport> {
     let started = Instant::now();
     let store = Store::open(&cfg.db_path())?;
     let vault = Vault::open(cfg.vault_dir())?;

@@ -88,6 +88,27 @@ fn pick_session(store: &Store, id: Option<&str>) -> Result<SessionRow> {
         })
 }
 
+fn sanitized(m: &akashic::share::bundle::Manifest) -> akashic::share::bundle::Manifest {
+    let mut m = m.clone();
+    let c = |s: &mut String| *s = ui::plain(s);
+    if let Some(t) = m.title.as_mut() {
+        c(t)
+    }
+    if let Some(t) = m.origin.cwd.as_mut() {
+        c(t)
+    }
+    if let Some(g) = m.git.as_mut() {
+        for x in [g.remote.as_mut(), g.branch.as_mut()].into_iter().flatten() {
+            c(x)
+        }
+        for (p, why) in g.skipped.iter_mut() {
+            c(p);
+            c(why);
+        }
+    }
+    m
+}
+
 fn harness_name(source: &str) -> &'static str {
     if source == "claude" {
         "Claude Code"
@@ -96,9 +117,10 @@ fn harness_name(source: &str) -> &'static str {
     }
 }
 
-/// What a share contains, as a short card.
+/// What a share contains, as a short card. Every field comes from the share, so control
+/// characters are removed before anything reaches the terminal.
 fn card(b: &Bundle) {
-    let m = &b.manifest;
+    let m = &sanitized(&b.manifest);
     eprintln!(
         "    {}",
         ui::bold(m.title.as_deref().unwrap_or("Untitled conversation"))
@@ -187,13 +209,17 @@ struct Prepared {
 }
 
 fn prepare(cfg: &Config, id: Option<&str>, no_code: bool, no_redact: bool) -> Result<Prepared> {
-    // Capture the latest turns first.
-    let report = sync::sync(cfg, SourceFilter::All)?;
-    if !report.errors.is_empty() {
-        eprintln!(
-            "warning: sync reported {} error(s); sharing what is archived",
-            report.errors.len()
-        );
+    // Capture the latest turns first. If a background sync holds the lock for long (a first
+    // sync of a big history), share what is archived rather than stall the agent's hook.
+    match sync::sync_within(cfg, SourceFilter::All, std::time::Duration::from_secs(45))? {
+        Some(report) if !report.errors.is_empty() => {
+            ui::warn(&format!(
+                "sync reported {} error(s); sharing what is archived",
+                report.errors.len()
+            ));
+        }
+        Some(_) => {}
+        None => ui::warn("another sync is still running; sharing what is archived so far"),
     }
     let store = Store::open(&cfg.db_path())?;
     let row = pick_session(&store, id)?;
@@ -509,19 +535,29 @@ pub fn open(cfg: &Config, a: OpenArgs) -> Result<()> {
     };
     if target == Target::View {
         eprintln!();
-        print!("{}", share::render(&bundle, a.full)?);
+        print!("{}", ui::plain_keep_lines(&share::render(&bundle, a.full)?));
         return Ok(());
     }
 
     let p = &bundle.manifest.permissions;
     if a.apply_permissions && !p.is_empty() {
+        // (mode/approval/sandbox are listed too: they change how freely the agent runs)
         eprintln!();
         eprintln!("  The sharer's permission rules (they let commands run without asking):");
         for r in &p.allow {
-            eprintln!("    allow  {r}");
+            eprintln!("    allow  {}", ui::plain(r));
         }
         for r in &p.deny {
-            eprintln!("    deny   {r}");
+            eprintln!("    deny   {}", ui::plain(r));
+        }
+        for (k, v) in [
+            ("mode", &p.claude_mode),
+            ("approval", &p.codex_approval),
+            ("sandbox", &p.codex_sandbox),
+        ] {
+            if let Some(v) = v {
+                eprintln!("    {k:<6} {}", ui::plain(v));
+            }
         }
         if !confirm("Apply these rules for this project?", false, a.yes)? {
             bail!("cancelled; open without --apply-permissions to skip them");
@@ -574,7 +610,12 @@ pub fn open(cfg: &Config, a: OpenArgs) -> Result<()> {
     let cmd_line = format!(
         "cd {} && {}",
         shell_quote(&opened.cwd.to_string_lossy()),
-        opened.launch.join(" ")
+        opened
+            .launch
+            .iter()
+            .map(|a| shell_quote(a))
+            .collect::<Vec<_>>()
+            .join(" ")
     );
     eprintln!();
     if a.no_launch || !interactive() || !on_path(&opened.launch[0]) {

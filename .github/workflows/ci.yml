@@ -67,3 +67,14 @@ jobs:
           if op open "$home/s.akashic" --key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --in view; then
             echo "a wrong key was accepted"; exit 1
           fi
+      - name: Installer from source, then doctor (isolated home)
+        shell: bash
+        run: |
+          set -euo pipefail
+          home="$RUNNER_TEMP/install-home"; mkdir -p "$home"
+          env HOME="$home" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" \
+            AKASHIC_FROM_SOURCE=1 AKASHIC_SETUP_ARGS="--no-service --no-claude --no-links" SHELL=/bin/zsh \
+            ./install.sh
+          env HOME="$home" "$HOME/.cargo/bin/akashic" --version
+          grep -q "akashic: open pasted" "$home/.zshrc"
+          env HOME="$home" "$HOME/.cargo/bin/akashic" doctor || true

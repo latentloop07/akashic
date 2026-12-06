@@ -49,15 +49,38 @@ fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
-/// Remove `user:password@` from a remote URL.
+/// Remove `user:password@` from a remote URL (the password may itself contain `@`).
 pub fn strip_credentials(url: &str) -> String {
-    if let Some((scheme, rest)) = url.split_once("://")
-        && let Some((creds, host)) = rest.split_once('@')
-        && !creds.contains('/')
-    {
-        return format!("{scheme}://{host}");
+    if let Some((scheme, rest)) = url.split_once("://") {
+        let (authority, path) = match rest.find('/') {
+            Some(i) => rest.split_at(i),
+            None => (rest, ""),
+        };
+        if let Some((_, host)) = authority.rsplit_once('@') {
+            return format!("{scheme}://{host}{path}");
+        }
     }
     url.to_string()
+}
+
+/// Agent and tool configuration that can run code or grant permissions when the opener starts
+/// an agent: never shipped or restored as loose files (permissions travel separately, opt-in).
+pub fn protected_path(rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    parts.iter().any(|c| {
+        matches!(
+            *c,
+            ".git" | ".claude" | ".codex" | ".agents" | ".cursor" | ".vscode"
+        )
+    }) || matches!(
+        parts.last().copied(),
+        Some(".mcp.json" | ".envrc" | ".tool-versions" | "CLAUDE.local.md")
+    )
+}
+
+/// A full commit id; anything else in a bundle is refused before it reaches git.
+fn valid_commit(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Comparable form of a remote: `github.com/owner/repo`.
@@ -123,22 +146,37 @@ pub fn capture(cwd: &Path, redactor: &mut Redactor) -> Result<Option<Captured>> 
     let branch = git(&root, &["symbolic-ref", "--short", "-q", "HEAD"]).ok();
     let remote = git(&root, &["remote", "get-url", "origin"])
         .ok()
-        .map(|u| strip_credentials(&u));
+        .map(|u| strip_credentials(&u))
+        .filter(|u| !u.starts_with('-'));
 
     let mut files = BTreeMap::new();
     let mut warnings = Vec::new();
 
-    // Commits the remote does not have yet.
-    let has_remote_refs = !git(&root, &["for-each-ref", "--count=1", "refs/remotes"])
+    // Commits the opener may not be able to fetch. Measured against origin's default branch
+    // (which outlives feature branches that get squash-merged and deleted), else all of origin;
+    // without an origin, the whole history travels.
+    let exclude: Vec<&str> = if remote.is_none() {
+        Vec::new()
+    } else if git(
+        &root,
+        &["rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD"],
+    )
+    .is_ok()
+    {
+        vec!["--not", "refs/remotes/origin/HEAD"]
+    } else if !git(&root, &["for-each-ref", "--count=1", "refs/remotes/origin"])
         .unwrap_or_default()
-        .is_empty();
+        .is_empty()
+    {
+        vec!["--not", "--remotes=origin"]
+    } else {
+        Vec::new()
+    };
+    let has_remote_refs = !exclude.is_empty();
     let unpushed = if has_remote_refs {
-        git(
-            &root,
-            &["rev-list", "--count", "HEAD", "--not", "--remotes"],
-        )?
-        .parse::<u64>()
-        .unwrap_or(0)
+        let mut args = vec!["rev-list", "--count", "HEAD"];
+        args.extend(&exclude);
+        git(&root, &args)?.parse::<u64>().unwrap_or(0)
     } else {
         u64::MAX
     };
@@ -150,9 +188,7 @@ pub fn capture(cwd: &Path, redactor: &mut Redactor) -> Result<Option<Captured>> 
         let tmp = tempfile_path("akashic-commits", "bundle");
         let tmp_s = tmp.to_string_lossy().to_string();
         let mut args = vec!["bundle", "create", "-q", tmp_s.as_str(), "HEAD"];
-        if has_remote_refs {
-            args.extend(["--not", "--remotes"]);
-        }
+        args.extend(&exclude);
         match git(&root, &args) {
             Ok(_) => {
                 let size = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
@@ -165,9 +201,10 @@ pub fn capture(cwd: &Path, redactor: &mut Redactor) -> Result<Option<Captured>> 
                     files.insert("code/commits.bundle".to_string(), std::fs::read(&tmp)?);
                     has_commits_bundle = true;
                     let note = if has_remote_refs {
-                        format!("{unpushed} unpushed commit(s) included")
+                        format!("{unpushed} commit(s) not on the remote's default branch included")
                     } else {
-                        "no remote: the full history is included".to_string()
+                        "no remote: the full git history is included (history is not scrubbed for secrets)"
+                            .to_string()
                     };
                     warnings.push(note);
                 }
@@ -177,26 +214,18 @@ pub fn capture(cwd: &Path, redactor: &mut Redactor) -> Result<Option<Captured>> 
         let _ = std::fs::remove_file(&tmp);
         if has_remote_refs {
             // Newest ancestor the remote has: parent of the oldest unpushed commit.
-            remote_base = git(
-                &root,
-                &[
-                    "rev-list",
-                    "--topo-order",
-                    "--reverse",
-                    "HEAD",
-                    "--not",
-                    "--remotes",
-                ],
-            )
-            .ok()
-            .and_then(|l| l.lines().next().map(str::to_string))
-            .and_then(|first| {
-                git(
-                    &root,
-                    &["rev-parse", "-q", "--verify", &format!("{first}^")],
-                )
+            let mut args = vec!["rev-list", "--topo-order", "--reverse", "HEAD"];
+            args.extend(&exclude);
+            remote_base = git(&root, &args)
                 .ok()
-            });
+                .and_then(|l| l.lines().next().map(str::to_string))
+                .and_then(|first| {
+                    git(
+                        &root,
+                        &["rev-parse", "-q", "--verify", &format!("{first}^")],
+                    )
+                    .ok()
+                });
         }
     }
 
@@ -227,10 +256,10 @@ pub fn capture(cwd: &Path, redactor: &mut Redactor) -> Result<Option<Captured>> 
             skipped.push((rel, "unsafe path".into()));
             continue;
         }
-        if rel == ".claude/settings.local.json" || rel.ends_with("/.claude/settings.local.json") {
+        if protected_path(&rel) {
             skipped.push((
                 rel,
-                "personal settings (permission rules are offered separately)".into(),
+                "agent/tool settings (never shared; permission rules travel separately)".into(),
             ));
             continue;
         }
@@ -322,6 +351,14 @@ pub fn restore(
     tag: &str,
 ) -> Result<Restored> {
     let mut notes = Vec::new();
+    if !valid_commit(&state.head) {
+        bail!("the share names an invalid commit");
+    }
+    if !state.subdir.is_empty() {
+        check_path(&state.subdir)?;
+    }
+    let empty_or_missing =
+        |d: &Path| -> Result<bool> { Ok(!d.exists() || d.read_dir()?.next().is_none()) };
     let repo = match placement {
         Placement::Repo(r) => r.clone(),
         Placement::CloneInto(dir) => {
@@ -329,14 +366,18 @@ pub fn restore(
                 .remote
                 .as_deref()
                 .context("the share has no remote to clone")?;
-            if dir.exists() && dir.read_dir()?.next().is_some() {
+            if !empty_or_missing(dir)? {
                 bail!("{} already exists and is not empty", dir.display());
+            }
+            if remote.starts_with('-') {
+                bail!("the share names an invalid remote");
             }
             let parent = dir.parent().unwrap_or(Path::new("."));
             std::fs::create_dir_all(parent)?;
             let status = Command::new("git")
                 .arg("clone")
                 .arg("--quiet")
+                .arg("--")
                 .arg(remote)
                 .arg(dir)
                 .status()
@@ -348,6 +389,9 @@ pub fn restore(
             dir.clone()
         }
         Placement::Plain(dir) => {
+            if !empty_or_missing(dir)? {
+                bail!("{} already exists and is not empty", dir.display());
+            }
             std::fs::create_dir_all(dir)?;
             git(dir, &["init", "-q"])?;
             dir.clone()
@@ -430,54 +474,102 @@ pub fn restore(
         repo.clone()
     };
 
-    if let Some(patch) = files.get("code/changes.patch") {
-        let tmp = tempfile_path("akashic-changes", "patch");
-        std::fs::write(&tmp, patch)?;
-        let tmp_s = tmp.to_string_lossy().to_string();
-        let applied = git(
-            &worktree,
-            &["apply", "--binary", "--whitespace=nowarn", &tmp_s],
-        )
-        .or_else(|_| {
-            git(
+    let finish = || -> Result<Vec<String>> {
+        let mut notes = Vec::new();
+        if let Some(patch) = files.get("code/changes.patch") {
+            let tmp = tempfile_path("akashic-changes", "patch");
+            std::fs::write(&tmp, patch)?;
+            let tmp_s = tmp.to_string_lossy().to_string();
+            let applied = git(
                 &worktree,
-                &["apply", "--binary", "--3way", "--whitespace=nowarn", &tmp_s],
+                &["apply", "--binary", "--whitespace=nowarn", &tmp_s],
             )
-        });
-        let _ = std::fs::remove_file(&tmp);
-        match applied {
-            Ok(_) => notes.push("applied the sharer's uncommitted changes".into()),
-            Err(e) => notes.push(format!("could not apply uncommitted changes: {e}")),
+            .or_else(|_| {
+                git(
+                    &worktree,
+                    &["apply", "--binary", "--3way", "--whitespace=nowarn", &tmp_s],
+                )
+            });
+            let _ = std::fs::remove_file(&tmp);
+            match applied {
+                Ok(_) => notes.push("applied the sharer's uncommitted changes".into()),
+                Err(e) => notes.push(format!("could not apply uncommitted changes: {e}")),
+            }
         }
-    }
-    let mut written = 0;
-    for (path, data) in files {
-        let Some(rel) = path.strip_prefix("code/untracked/") else {
-            continue;
-        };
-        check_path(rel)?;
-        let dest = worktree.join(rel);
-        if dest.exists() {
-            notes.push(format!("kept existing {rel} (not overwritten)"));
-            continue;
+        let mut written = 0;
+        for (path, data) in files {
+            let Some(rel) = path.strip_prefix("code/untracked/") else {
+                continue;
+            };
+            check_path(rel)?;
+            if protected_path(rel) {
+                notes.push(format!(
+                    "skipped {rel}: agent/tool settings are never restored from a share"
+                ));
+                continue;
+            }
+            match write_inside(&worktree, rel, data) {
+                Ok(true) => written += 1,
+                Ok(false) => notes.push(format!("kept existing {rel} (not overwritten)")),
+                Err(e) => notes.push(format!("skipped {rel}: {e}")),
+            }
         }
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
+        if written > 0 {
+            notes.push(format!("restored {written} untracked file(s)"));
         }
-        std::fs::write(&dest, data)?;
-        written += 1;
-    }
-    if written > 0 {
-        notes.push(format!("restored {written} untracked file(s)"));
+        Ok(notes)
+    };
+    match finish() {
+        Ok(more) => notes.extend(more),
+        Err(e) => {
+            // Leave nothing half-made behind.
+            if matches!(placement, Placement::Repo(_)) {
+                let _ = git(
+                    &repo,
+                    &["worktree", "remove", "--force", &worktree.to_string_lossy()],
+                );
+                let _ = git(&repo, &["branch", "-D", &branch]);
+            }
+            return Err(e);
+        }
     }
     let cwd = if state.subdir.is_empty() {
         worktree
     } else {
-        check_path(&state.subdir)?;
         worktree.join(&state.subdir)
     };
     std::fs::create_dir_all(&cwd)?;
     Ok(Restored { cwd, notes })
+}
+
+/// Create `root/rel` without following symlinks or replacing anything. Returns false if the
+/// file already exists.
+fn write_inside(root: &Path, rel: &str, data: &[u8]) -> Result<bool> {
+    let mut cur = root.to_path_buf();
+    let parts: Vec<&str> = rel.split('/').collect();
+    for (i, part) in parts.iter().enumerate() {
+        cur.push(part);
+        let last = i + 1 == parts.len();
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => bail!("path goes through a symbolic link"),
+            Ok(m) if last => {
+                let _ = m;
+                return Ok(false);
+            }
+            Ok(m) if !m.is_dir() => bail!("a file is in the way"),
+            Ok(_) => {}
+            Err(_) if last => {
+                let mut f = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&cur)?;
+                std::io::Write::write_all(&mut f, data)?;
+                return Ok(true);
+            }
+            Err(_) => std::fs::create_dir(&cur)?,
+        }
+    }
+    Ok(false)
 }
 
 fn unique_branch(repo: &Path, base: &str) -> String {
@@ -513,6 +605,35 @@ mod tests {
             normalize_remote("ssh://git@github.com/o/r.git"),
             "github.com/o/r"
         );
+        assert_eq!(
+            strip_credentials("postgres://bob:p@ss@db.example.com/x"),
+            "postgres://db.example.com/x"
+        );
+        assert!(protected_path(".claude/settings.local.json"));
+        assert!(protected_path("a/.git/config"));
+        assert!(protected_path(".mcp.json"));
+        assert!(!protected_path("src/claude.rs"));
+        assert!(valid_commit(&"a".repeat(40)) && !valid_commit("--upload-pack=x"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_never_follow_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("wt");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.join("target"), root.join("dangling")).unwrap();
+        assert!(write_inside(&root, "link/x", b"evil").is_err());
+        assert!(
+            write_inside(&root, "dangling", b"evil").is_err() || !outside.join("target").exists()
+        );
+        assert!(!outside.join("x").exists() && !outside.join("target").exists());
+        assert!(write_inside(&root, "a/b/c.txt", b"ok").unwrap());
+        assert!(!write_inside(&root, "a/b/c.txt", b"again").unwrap());
+        assert_eq!(std::fs::read(root.join("a/b/c.txt")).unwrap(), b"ok");
     }
 
     #[test]

@@ -314,6 +314,20 @@ pub fn to_claude(conv: &Conversation, opts: &Options, claude_version: &str) -> R
     // Calls with no Claude equivalent are rendered as text together with their output.
     let mut text_calls: std::collections::HashMap<String, String> = Default::default();
     let mut started = false;
+    // One stable Claude id per source id (also for empty or invalid ids), shared by call and result.
+    let mut ids: std::collections::HashMap<String, String> = Default::default();
+    let mut tool_id = |raw: &str| -> String {
+        ids.entry(raw.to_string())
+            .or_insert_with(|| {
+                let id = claude_id("toolu_", raw);
+                if raw.is_empty() || id.len() > 64 {
+                    format!("toolu_{}", uuid::Uuid::new_v4().simple())
+                } else {
+                    id
+                }
+            })
+            .clone()
+    };
     for item in &items {
         let ts = item.ts();
         if !started
@@ -360,13 +374,15 @@ pub fn to_claude(conv: &Conversation, opts: &Options, claude_version: &str) -> R
             Item::Call { id, tool, .. } => match to_claude_tool(tool) {
                 Some((name, input)) => w.assistant_block(
                     ts,
-                    json!({ "type": "tool_use", "id": claude_id("toolu_", id), "name": name, "input": input }),
+                    json!({ "type": "tool_use", "id": tool_id(id), "name": name, "input": input }),
                 ),
                 None => {
                     text_calls.insert(id.clone(), describe_call(tool));
                 }
             },
-            Item::Output { id, text, is_error, .. } => {
+            Item::Output {
+                id, text, is_error, ..
+            } => {
                 let body = spill(opts, id, text)?;
                 if let Some(desc) = text_calls.remove(id) {
                     w.assistant_block(
@@ -376,7 +392,7 @@ pub fn to_claude(conv: &Conversation, opts: &Options, claude_version: &str) -> R
                 } else {
                     w.user(
                         ts,
-                        json!([{ "type": "tool_result", "tool_use_id": claude_id("toolu_", id),
+                        json!([{ "type": "tool_result", "tool_use_id": tool_id(id),
                                  "content": body, "is_error": is_error }]),
                         false,
                     );
@@ -452,6 +468,9 @@ impl CodexWriter {
 
 /// Codex wants `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 fn codex_ts(ts: &str) -> String {
+    if crate::util::stamp19(ts).is_none() {
+        return now_ts();
+    }
     let base = ts.trim_end_matches('Z');
     let (secs, frac) = base.split_once('.').unwrap_or((base, "0"));
     let frac: String = frac
@@ -582,11 +601,9 @@ pub fn to_codex(conv: &Conversation, opts: &Options) -> Result<(String, String)>
     w.user(None, &opts.handoff_note, false);
     w.end_turn(None);
 
-    let stamp: String = start
-        .chars()
-        .take(19)
-        .map(|c| if c == ':' { '-' } else { c })
-        .collect();
+    let stamp = crate::util::stamp19(&start)
+        .unwrap_or_else(|| crate::util::utc_now()[..19].to_string())
+        .replace(':', "-");
     let name = format!("rollout-{stamp}-{}.jsonl", opts.session_id);
     Ok((name, w.lines.join("\n") + "\n"))
 }
@@ -645,8 +662,8 @@ mod tests {
                     id: "c2".into(),
                     tool: Tool::Edit {
                         path: "/work/proj/a.rs".into(),
-                        old: "a".into(),
-                        new: "b".into(),
+                        old: "a\nb".into(),
+                        new: "a\nc".into(),
                     },
                     ts: None,
                 },

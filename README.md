@@ -11,6 +11,17 @@ Supported today: **Claude Code** (sessions and subagents) and **Codex CLI** (rol
 compressed and archived ones). Any session can be **shared with one code** and opened in either
 harness, on any machine.
 
+## Install
+
+```sh
+./install.sh        # installs the binary (prebuilt release, or built from source) and runs `akashic setup`
+akashic doctor      # checks every piece and tells you how to fix anything missing
+```
+
+`akashic setup` does everything in one step, and running it again is safe: it starts background
+archiving, adds `/akashic:share` to Claude Code, makes `akashic://` links clickable, and lets you
+paste a link into zsh and press Enter. `akashic setup --uninstall` removes all of it.
+
 ## Quick start
 
 ```sh
@@ -47,12 +58,16 @@ akashic setup        # once: adds /akashic:share to Claude Code, makes akashic:/
 |---|---|---|
 | Claude Code | `/akashic:share` | A prompt hook shares the session up to this point and shows the link right in the chat. No model turn, no tokens, about a second. (`/share` itself is Claude Code's built-in bug-report command, so the plugin's command is namespaced.) |
 | Codex | `!akashic share` | Codex runs it as a shell command with no model turn. akashic reads the current thread from `CODEX_THREAD_ID`. (Codex does not allow custom slash commands.) |
+
+Verified end to end with the real tools (Claude Code 2.1, Codex CLI 0.174): Claude → Claude,
+Claude → Codex, Codex → Claude and Codex → Codex all resume with the conversation, the code and
+the ability to keep working.
 | Any terminal | `akashic share [session]` | Shows a preview and asks before uploading. |
 
 **Opening, as anyone with akashic:** paste the link into a terminal, or click it.
 
 ```sh
-akashic akashic://open/g/<id>#<key>     # asks: Claude Code, Codex, or just read it
+akashic akashic://5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe   # asks: Claude Code, Codex, or read
 ```
 
 The conversation resumes from where `/akashic:share` was typed, in the harness the opener picks, with
@@ -101,6 +116,17 @@ cannot read the share. Before packing, akashic:
 - leaves out `.env`, keys, credential files and `.claude/settings.local.json`.
 
 Scrubbing is a safety net, not a guarantee. Read the preview before you confirm.
+
+**Opening someone else's share is safe by design.** A share is data, never code:
+- Files are written only inside the folder akashic creates (a fresh clone, or a new worktree), never
+  through symlinks, never over existing files.
+- Agent and tool settings (`.claude/`, `.codex/`, `.mcp.json`, `.envrc`, `.git/`) are never restored
+  from a share. The sharer's permission rules apply only with `--apply-permissions`, after review.
+- Commit ids, paths, folder names and timestamps from the share are validated before git or the file
+  system sees them. Shared text is stripped of terminal control sequences before it is printed.
+
+**Links.** `akashic://<token>` carries the gist id and a 128-bit secret (the 256-bit key is derived
+from it) in one base58 token. Older `akashic://open/g/…#…` links keep working.
 
 ## Guarantees
 
