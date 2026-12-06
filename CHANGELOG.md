@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-06
+
+### Changed
+- `/akashic:share` and `akashic share` show only the title and the command to send.
+- The share command asks before installing akashic ("akashic is needed to open this
+  conversation. Install it now?") or updating it; nothing is installed without a yes.
+
 ## [0.1.5] - 2026-12-06
 
 ### Added
@@ -81,7 +88,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/luna-prompts/akashic/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/luna-prompts/akashic/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/luna-prompts/akashic/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/luna-prompts/akashic/compare/v0.1.2...v0.1.3

@@ -85,8 +85,9 @@ curl -fsSL https://luna-prompts.github.io/akashic/open | sh -s 5Kd3NBUAdUnhyzenE
 
 They paste it into any Mac or Linux terminal and press Enter. That's it:
 
-- **No akashic?** It installs it (prebuilt binary, checksum verified), then opens the conversation.
-- **Old version?** It updates it first.
+- **No akashic?** It asks, then installs it (prebuilt binary, checksum verified) and opens the
+  conversation. Nothing is installed without a yes.
+- **Old version?** It offers to update first.
 - **Already up to date?** It opens straight away, in about a second.
 
 A link is printed too, for chat apps and browsers: `https://luna-prompts.github.io/akashic/#<token>`.

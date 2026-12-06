@@ -322,23 +322,17 @@ pub fn share(cfg: &Config, a: ShareArgs) -> Result<()> {
         return Ok(());
     }
     let command = code.open_command();
-    ui::ok(if copy_to_clipboard(&command) {
-        "Shared, and copied to your clipboard. Send it; they paste it into a terminal:"
-    } else {
-        "Shared. Send this; they paste it into a terminal and continue from here:"
-    });
+    let copied = copy_to_clipboard(&command);
+    ui::ok(&format!(
+        "Shared{}",
+        if copied {
+            " · copied to clipboard"
+        } else {
+            ""
+        }
+    ));
     eprintln!();
     println!("    {}", ui::bold(&command));
-    eprintln!();
-    ui::note(
-        "Any Mac or Linux terminal: installs akashic if needed, then asks Claude Code or Codex.",
-    );
-    eprintln!(
-        "    {} {}",
-        ui::dim("Or as a link:"),
-        ui::link(&code.to_share_link())
-    );
-    ui::note(&format!("Revoke anytime: akashic unshare {}", code.gist_id));
     eprintln!();
     Ok(())
 }
@@ -415,17 +409,11 @@ fn share_from_hook(cfg: &Config, session: Option<&str>, no_code: bool) -> Result
     let code = publish(cfg, &p)?;
     let command = code.open_command();
     let copied = if copy_to_clipboard(&command) {
-        " Copied to your clipboard."
+        " · copied to clipboard"
     } else {
         ""
     };
-    Ok(format!(
-        "✓ Shared “{title}” up to this message.{copied} Send this:\n\n  {}\n\nThey paste it into any terminal (Mac or Linux). It installs akashic if needed, asks Claude Code or Codex, and continues from here.\nOr as a link: {}\n\n{} · revoke: akashic unshare {}",
-        command,
-        code.to_share_link(),
-        details.join(" · "),
-        code.gist_id
-    ))
+    Ok(format!("✓ Shared “{title}”{copied}\n\n  {command}"))
 }
 
 pub struct OpenArgs {

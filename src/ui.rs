@@ -39,9 +39,6 @@ pub fn red(s: &str) -> String {
 pub fn accent(s: &str) -> String {
     paint("38;5;141", s)
 }
-pub fn link(s: &str) -> String {
-    paint("4;38;5;117", s)
-}
 
 /// One line of untrusted text with control characters (terminal escapes included) removed.
 pub fn plain(s: &str) -> String {

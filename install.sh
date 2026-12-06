@@ -10,7 +10,8 @@
 #    An up-to-date install is left alone.
 # 2. After an install or update, runs `akashic setup`: background archiving, the Claude Code
 #    /akashic:share plugin, clickable links, and paste-to-open in zsh.
-# 3. With a share link or token, opens it (asks: Claude Code, Codex, or read).
+# 3. With a share link or token, opens it (asks: Claude Code, Codex, or read). In that case it
+#    asks before installing or updating anything (AKASHIC_YES=1 skips the question).
 set -eu
 
 REPO="${AKASHIC_REPO:-luna-prompts/akashic}"
@@ -19,6 +20,17 @@ share="${1:-}"
 say() { printf '  %s\n' "$*" >&2; }
 # Opening a share: stay quiet unless something needs saying; akashic draws the screen.
 die() { printf '  error: %s\n' "$*" >&2; exit 1; }
+
+# The keyboard, even when this script arrives through a pipe.
+have_tty() { [ -r /dev/tty ] && (: </dev/tty) 2>/dev/null; }
+
+# Ask a yes/no question on the terminal; Enter means yes.
+confirm() {
+  have_tty || return 1
+  printf '  %s [Y/n] ' "$1" >&2
+  read -r answer </dev/tty || return 1
+  case "$answer" in "" | y | Y | yes | Yes) return 0 ;; *) return 1 ;; esac
+}
 
 # "1.2.3" -> comparable number (each part < 1000).
 vnum() { echo "$1" | awk -F. '{ printf "%d", ($1 * 1000000) + ($2 * 1000) + $3 }'; }
@@ -55,6 +67,19 @@ if [ -n "$have" ] && { [ -z "$latest" ] || [ "$(vnum "$have")" -ge "$(vnum "$lat
   [ -z "$share" ] && say "akashic $have is up to date"
 fi
 [ -n "${AKASHIC_FROM_SOURCE:-}" ] && need=1
+
+# Opening a share installs nothing without a yes. (The plain install command is the yes.)
+if [ -n "$need" ] && [ -n "$share" ] && [ -z "${AKASHIC_YES:-}" ]; then
+  printf '\n' >&2
+  if [ -z "$have" ]; then
+    if ! confirm "akashic is needed to open this conversation. Install it now?"; then
+      say "Nothing was installed."
+      exit 0
+    fi
+  elif ! confirm "A newer akashic is available ($have → ${latest:-latest}). Update now?"; then
+    need=""
+  fi
+fi
 
 installed="$current"
 if [ -n "$need" ]; then
