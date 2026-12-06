@@ -61,6 +61,138 @@ pub fn header(what: &str) {
     eprintln!();
 }
 
+/// The LunaPrompts "LP" monogram in braille, drawn from the logo (see `scripts/` history).
+const LOGO: [&str; 7] = [
+    "⢤⣤⢠⣤⠄   ⢤⣤⣤⣤⣤⣤⣤⣤⡀",
+    "⢸⣿⠸⡃    ⢸⣿⢰⡶⠶⠶⠶⣮⡻⣧",
+    "⠘⣫⡾⠇    ⢸⣿⢸⡇   ⣸⡇⣿⠇",
+    "⠸⢟⣴⠇    ⢸⣿⢸⡇⠶⠶⠾⣛⣴⠟",
+    "⢰⠟⢡⡆    ⠸⠟⢸⡇⠛⠛⠛⠉⠁",
+    "⢠⣿⠸⠷⠶⠶⠶⠶⢶⣿⢸⡇",
+    "⠚⠛⠛⠛⠛⠛⠛⠛⠛⠛⠘⠓⠂",
+];
+
+/// Columns of the terminal stderr is on (80 when unknown).
+pub fn term_width() -> usize {
+    // SAFETY: TIOCGWINSZ fills a winsize struct for a terminal fd; failure leaves zeros.
+    let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::ioctl(2, libc::TIOCGWINSZ, &mut ws) } == 0;
+    if ok && ws.ws_col > 0 {
+        ws.ws_col as usize
+    } else {
+        80
+    }
+}
+
+/// Display width of text, ignoring color codes.
+pub fn width(s: &str) -> usize {
+    use unicode_width::UnicodeWidthStr;
+    let mut plain = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            plain.push(c);
+        }
+    }
+    plain.width()
+}
+
+/// Cut plain text to `max` columns, ending in "…" when cut.
+pub fn fit(s: &str, max: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut w = 0;
+    for c in s.chars() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw + 1 > max {
+            break;
+        }
+        out.push(c);
+        w += cw;
+    }
+    out.push('…');
+    out
+}
+
+/// The opening screen: the LunaPrompts monogram with the product name beside it, in the
+/// terminal's own text color (it works on dark and light themes). Narrow terminals and plain
+/// output get one line instead.
+pub fn brand(subtitle: &str) {
+    eprintln!();
+    if !color_on() || term_width() < 64 {
+        eprintln!(
+            "  {} {} {}  {}",
+            accent("◆"),
+            bold("akashic"),
+            dim("by LunaPrompts"),
+            dim(subtitle)
+        );
+        eprintln!();
+        return;
+    }
+    let side = [
+        String::new(),
+        bold("akashic"),
+        dim("by LunaPrompts"),
+        String::new(),
+        subtitle.to_string(),
+        String::new(),
+        String::new(),
+    ];
+    let logo_w = LOGO.iter().map(|l| width(l)).max().unwrap_or(0);
+    for (logo, text) in LOGO.iter().zip(side.iter()) {
+        let pad = logo_w - width(logo);
+        let line = format!("  {logo}{}    {text}", " ".repeat(pad));
+        eprintln!("{}", line.trim_end());
+    }
+    eprintln!();
+}
+
+/// A rounded panel, like Codex's session header. `rows` are already styled; each is cut to fit.
+pub fn panel(rows: &[String]) {
+    let inner = term_width().saturating_sub(8).clamp(36, 74);
+    let edge = |l: &str, r: &str| format!("  {}", dim(&format!("{l}{}{r}", "─".repeat(inner + 2))));
+    eprintln!("{}", edge("╭", "╮"));
+    for row in rows {
+        let shown = if width(row) > inner {
+            // Styled text can't be cut safely; fall back to the plain characters.
+            fit(&strip(row), inner)
+        } else {
+            row.clone()
+        };
+        let pad = inner.saturating_sub(width(&shown));
+        eprintln!("  {} {shown}{} {}", dim("│"), " ".repeat(pad), dim("│"));
+    }
+    eprintln!("{}", edge("╰", "╯"));
+}
+
+/// Text without color codes.
+pub fn strip(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub fn ok(msg: &str) {
     eprintln!("  {} {msg}", green("✓"));
 }
@@ -89,43 +221,74 @@ impl Choice {
     }
 }
 
-/// A menu in the style of Codex's prompts:
+/// A question with a menu, in the style of Codex's sign-in screen:
 ///
 /// ```text
-/// › 1. Claude Code   native
-///   2. Codex         converted
+///   Where do you want to continue?
 ///
-///   ↑/↓ select · enter confirm · esc cancel
+///   › 1. Claude Code
+///        Native · picks up exactly where it left off
+///
+///     2. Codex
+///        Converted from Claude Code
+///
+///   Press enter to continue · ↑/↓ to choose · esc to cancel
 /// ```
 ///
 /// Arrow keys (or j/k) move, Enter confirms, a number picks that row, Esc / q / Ctrl-C cancel
-/// (`None`). Without a capable terminal it falls back to typing the number.
-pub fn select(choices: &[Choice], default: usize, action: &str) -> std::io::Result<Option<usize>> {
+/// (`None`). Once answered, the menu folds into one line (`✓ question  answer`). Without a
+/// capable terminal it falls back to typing the number.
+pub fn select(
+    question: &str,
+    choices: &[Choice],
+    default: usize,
+    action: &str,
+) -> std::io::Result<Option<usize>> {
     use std::io::Write;
-    let width = choices
-        .iter()
-        .map(|c| c.label.chars().count())
-        .max()
-        .unwrap_or(0);
+    let two_line = choices.iter().any(|c| !c.detail.is_empty());
     let render = |sel: usize| -> Vec<String> {
-        let mut lines: Vec<String> = choices
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let label = format!("{}. {:<width$}", i + 1, c.label);
-                if i == sel {
-                    format!("{} {}  {}", accent("›"), bold(&accent(&label)), c.detail)
-                } else {
-                    format!("  {label}  {}", dim(&c.detail))
+        let mut lines = vec![format!("  {}", bold(question)), String::new()];
+        for (i, c) in choices.iter().enumerate() {
+            let on = i == sel;
+            let number = format!("{}.", i + 1);
+            lines.push(if on {
+                format!(
+                    "  {} {} {}",
+                    accent("›"),
+                    accent(&number),
+                    bold(&accent(&c.label))
+                )
+            } else {
+                format!("    {} {}", dim(&number), c.label)
+            });
+            if two_line {
+                if !c.detail.is_empty() {
+                    let detail = format!("       {}", c.detail);
+                    lines.push(if on { accent(&detail) } else { dim(&detail) });
                 }
-            })
-            .collect();
+                if i + 1 < choices.len() {
+                    lines.push(String::new());
+                }
+            }
+        }
         lines.push(String::new());
         lines.push(format!(
-            "  {}",
-            dim(&format!("↑/↓ select · enter {action} · esc cancel"))
+            "  {}{}{}{}{}{}{}",
+            dim("Press "),
+            "enter",
+            dim(&format!(" to {action} · ")),
+            "↑/↓",
+            dim(" to choose · "),
+            "esc",
+            dim(" to cancel")
         ));
         lines
+    };
+    let answered = |sel: Option<usize>| -> String {
+        match sel {
+            Some(i) => format!("  {} {}  {}", green("✓"), question, bold(&choices[i].label)),
+            None => format!("  {} {}  {}", dim("✗"), question, dim("cancelled")),
+        }
     };
 
     let Some(_raw) = RawMode::enable() else {
@@ -153,36 +316,31 @@ pub fn select(choices: &[Choice], default: usize, action: &str) -> std::io::Resu
 
     let mut err = std::io::stderr();
     let mut sel = default.min(choices.len().saturating_sub(1));
-    let mut drawn = 0;
-    let mut draw = |sel: usize, err: &mut std::io::Stderr| -> std::io::Result<()> {
+    let mut drawn = 0usize;
+    let mut draw = |lines: &[String], err: &mut std::io::Stderr| -> std::io::Result<()> {
         if drawn > 0 {
-            write!(err, "\x1b[{drawn}A")?;
+            write!(err, "\x1b[{drawn}A\r\x1b[J")?;
         }
-        let lines = render(sel);
-        for line in &lines {
-            write!(err, "\r\x1b[2K{line}\r\n")?;
+        for line in lines {
+            write!(err, "{line}\r\n")?;
         }
         drawn = lines.len();
         err.flush()
     };
     write!(err, "\x1b[?25l")?; // hide the cursor while choosing
-    draw(sel, &mut err)?;
+    draw(&render(sel), &mut err)?;
     let result = loop {
         match read_key() {
             Key::Up => sel = sel.checked_sub(1).unwrap_or(choices.len() - 1),
             Key::Down => sel = (sel + 1) % choices.len(),
             Key::Enter => break Some(sel),
-            Key::Digit(d) if (1..=choices.len()).contains(&d) => {
-                sel = d - 1;
-                draw(sel, &mut err)?;
-                break Some(sel);
-            }
+            Key::Digit(d) if (1..=choices.len()).contains(&d) => break Some(d - 1),
             Key::Cancel => break None,
-            Key::Other => continue,
-            Key::Digit(_) => continue,
+            Key::Digit(_) | Key::Other => continue,
         }
-        draw(sel, &mut err)?;
+        draw(&render(sel), &mut err)?;
     };
+    draw(&[answered(result)], &mut err)?;
     write!(err, "\x1b[?25h")?;
     err.flush()?;
     Ok(result)

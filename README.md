@@ -1,6 +1,10 @@
 <div align="center">
 
-# ◆ akashic
+<a href="https://www.lunaprompts.com"><img src="docs/assets/lunaprompts.png" alt="LunaPrompts" width="56" height="56"></a>
+
+# akashic
+
+<sub>by <a href="https://www.lunaprompts.com">LunaPrompts</a></sub>
 
 **Share an AI coding session with a link. Continue it in Claude Code or Codex, on any machine.**
 
@@ -162,5 +166,6 @@ for Gemini CLI, Cursor, OpenCode and Copilot CLI is planned.
 
 [Apache License 2.0](LICENSE).
 
-akashic is an independent project, not affiliated with Anthropic or OpenAI. Claude Code and Codex
+akashic is built by [LunaPrompts](https://www.lunaprompts.com). It is an independent project, not
+affiliated with Anthropic or OpenAI. Claude Code and Codex
 are trademarks of their respective owners.

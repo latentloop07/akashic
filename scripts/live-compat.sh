@@ -50,7 +50,8 @@ seed() {
   dir="$work/src-$harness"
   mkdir -p "$dir"
   printf '%s\n' "$word" > "$dir/codeword.txt"
-  local ask="Read the file codeword.txt in the current directory using a tool, then reply with only: noted."
+  # Exact instruction, so the code word is always in a tool output (not just an exit status).
+  local ask="Read codeword.txt with a tool (in a shell: cat codeword.txt) so its contents appear in the output, then reply with only: noted."
   if [ "$harness" = claude ]; then
     id=$(cd "$dir" && claude -p "$ask" "${claude_args[@]}" --allowedTools Read </dev/null \
       | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')

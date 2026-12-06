@@ -41,10 +41,8 @@ fn confirm(prompt: &str, default_yes: bool, yes: bool) -> Result<bool> {
     if !interactive() {
         bail!("{prompt} — run in a terminal to confirm, or pass --yes");
     }
-    eprintln!("  {}", ui::bold(prompt));
-    eprintln!();
     let choices = [ui::Choice::new("Yes", ""), ui::Choice::new("No", "")];
-    let picked = ui::select(&choices, if default_yes { 0 } else { 1 }, "confirm")?;
+    let picked = ui::select(prompt, &choices, if default_yes { 0 } else { 1 }, "confirm")?;
     eprintln!();
     Ok(picked == Some(0))
 }
@@ -120,10 +118,7 @@ fn harness_name(source: &str) -> &'static str {
 /// characters are removed before anything reaches the terminal.
 fn card(b: &Bundle) {
     let m = &sanitized(&b.manifest);
-    eprintln!(
-        "  {}",
-        ui::bold(m.title.as_deref().unwrap_or("Untitled conversation"))
-    );
+    let label = |l: &str| ui::dim(&format!("{l:<9}"));
     let mut meta = vec![
         harness_name(&m.source).to_string(),
         format!("{} messages", ui::num(m.message_count)),
@@ -131,12 +126,14 @@ fn card(b: &Bundle) {
     if let Some(t) = &m.updated_at {
         meta.push(format!("active {}", ui::ago(t)));
     }
+    let mut rows = vec![
+        ui::bold(m.title.as_deref().unwrap_or("Untitled conversation")),
+        ui::dim(&meta.join(" · ")),
+        String::new(),
+    ];
     if let Some(cwd) = &m.origin.cwd {
-        meta.push(ui::tilde(cwd));
+        rows.push(format!("{}{}", label("folder"), ui::tilde(cwd)));
     }
-    eprintln!("  {}", ui::dim(&meta.join(" · ")));
-
-    let mut facts = Vec::new();
     match &m.git {
         Some(g) => {
             let repo = g
@@ -144,34 +141,41 @@ fn card(b: &Bundle) {
                 .as_deref()
                 .map(akashic::share::code::normalize_remote)
                 .unwrap_or_else(|| "local repository".into());
-            let mut code = format!(
-                "code from {repo} @ {}",
-                g.branch
-                    .as_deref()
-                    .map(|b| format!("{b} {}", ui::short_sha(&g.head)))
-                    .unwrap_or_else(|| ui::short_sha(&g.head).to_string())
-            );
+            let at = g
+                .branch
+                .as_deref()
+                .map(|b| format!("{b} {}", ui::short_sha(&g.head)))
+                .unwrap_or_else(|| ui::short_sha(&g.head).to_string());
+            let mut code = format!("{repo} @ {at}");
             if g.has_commits_bundle || g.has_patch || !g.untracked.is_empty() {
                 code.push_str(" + uncommitted changes");
             }
-            facts.push(code);
+            rows.push(format!("{}{code}", label("code")));
+            for (path, why) in g.skipped.iter().take(3) {
+                rows.push(format!(
+                    "{}{}",
+                    label(""),
+                    ui::dim(&format!("left out {path} ({why})"))
+                ));
+            }
         }
-        None => facts.push("conversation only, no code".into()),
+        None => rows.push(format!("{}{}", label("code"), ui::dim("not included"))),
     }
+    let mut privacy = "end-to-end encrypted".to_string();
     let hidden: usize = m.redactions.values().sum();
     if hidden > 0 {
-        facts.push(format!("{} secrets removed", ui::num(hidden as i64)));
+        privacy.push_str(&format!(" · {} secrets removed", ui::num(hidden as i64)));
     }
+    rows.push(format!("{}{privacy}", label("privacy")));
     let rules = m.permissions.allow.len() + m.permissions.deny.len();
     if rules > 0 {
-        facts.push(format!("{rules} permission rules (not applied)"));
+        rows.push(format!(
+            "{}{}",
+            label("rules"),
+            ui::dim(&format!("{rules} from the sharer, not applied"))
+        ));
     }
-    eprintln!("  {}", ui::dim(&facts.join(" · ")));
-    if let Some(g) = &m.git {
-        for (path, why) in g.skipped.iter().take(3) {
-            eprintln!("  {}", ui::dim(&format!("left out {path} ({why})")));
-        }
-    }
+    ui::panel(&rows);
     eprintln!();
 }
 
@@ -464,15 +468,15 @@ fn choose_target(source: &str) -> Result<Target> {
     let (has_claude, has_codex) = (on_path("claude"), on_path("codex"));
     let detail = |harness: &str, here: bool| -> String {
         match (here, source == harness) {
-            (false, _) => "not installed".into(),
-            (true, true) => "native, exactly as it was".into(),
-            (true, false) => "converted from ".to_string() + harness_name(source),
+            (false, _) => "Not installed on this computer".into(),
+            (true, true) => "Native · picks up exactly where it left off".into(),
+            (true, false) => format!("Converted from {}", harness_name(source)),
         }
     };
     let choices = [
         ui::Choice::new("Claude Code", detail("claude", has_claude)),
         ui::Choice::new("Codex", detail("codex", has_codex)),
-        ui::Choice::new("Read it", "here in the terminal, nothing written"),
+        ui::Choice::new("Read it here", "In this terminal; nothing is written"),
     ];
     // Default to the original harness when it is here, else the other one, else reading.
     let default = match (source, has_claude, has_codex) {
@@ -480,9 +484,12 @@ fn choose_target(source: &str) -> Result<Target> {
         (_, true, _) => 0,
         _ => 2,
     };
-    eprintln!("  {}", ui::bold("Where do you want to continue?"));
-    eprintln!();
-    let picked = ui::select(&choices, default, "open")?;
+    let picked = ui::select(
+        "Where do you want to continue?",
+        &choices,
+        default,
+        "continue",
+    )?;
     let target = match picked {
         Some(0) => Target::Claude,
         Some(1) => Target::Codex,
@@ -559,7 +566,13 @@ fn load(cfg: &Config, a: &OpenArgs) -> Result<(Bundle, bool)> {
 }
 
 pub fn open(cfg: &Config, a: OpenArgs) -> Result<()> {
-    ui::header("shared conversation");
+    ui::brand(
+        if ShareCode::looks_like(&a.what) || Path::new(&a.what).is_file() {
+            "A conversation was shared with you"
+        } else {
+            "Continue a conversation in another harness"
+        },
+    );
     let (bundle, from_share) = load(cfg, &a)?;
     card(&bundle);
     let target = match a.target {

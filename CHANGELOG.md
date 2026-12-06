@@ -6,6 +6,17 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-06
+
+### Changed
+- A redesigned terminal experience, after Codex's onboarding screens, with LunaPrompts branding:
+  the LunaPrompts monogram drawn in braille beside "akashic · by LunaPrompts"; the shared
+  conversation in a rounded panel with aligned details; two-line menu options with a description
+  under each; a "Press enter to continue · ↑/↓ to choose · esc to cancel" footer; menus fold into
+  one answered line once chosen. Narrow terminals and `NO_COLOR` get a compact version.
+- The installer's install / update question uses the same branded screen and menu.
+- The landing page and README carry the LunaPrompts mark.
+
 ## [0.1.7] - 2026-12-06
 
 ### Fixed
@@ -101,7 +112,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/luna-prompts/akashic/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/luna-prompts/akashic/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/luna-prompts/akashic/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/luna-prompts/akashic/compare/v0.1.4...v0.1.5

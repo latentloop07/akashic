@@ -33,11 +33,27 @@ esac
 
 paint() { if [ -z "${NO_COLOR:-}" ]; then printf '\033[%sm%s\033[0m' "$1" "$2"; else printf '%s' "$2"; fi; }
 
-# menu <default> <option>...: an arrow-key menu on the terminal (as in akashic and Codex).
-# Prints the chosen number; prints nothing when cancelled.
+# The LunaPrompts monogram and the product name, as akashic draws them.
+brand() {
+  if [ -n "${NO_COLOR:-}" ] || [ "$(tput cols 2>/dev/null || echo 80)" -lt 64 ]; then
+    printf '\n  %s %s %s  %s\n\n' "$(paint '38;5;141' '◆')" "$(paint 1 akashic)" "$(paint 2 'by LunaPrompts')" "$(paint 2 "$1")" >&2
+    return
+  fi
+  printf '\n' >&2
+  printf '  %s\n' '⢤⣤⢠⣤⠄   ⢤⣤⣤⣤⣤⣤⣤⣤⡀' >&2
+  printf '  %s     %s\n' '⢸⣿⠸⡃    ⢸⣿⢰⡶⠶⠶⠶⣮⡻⣧' "$(paint 1 akashic)" >&2
+  printf '  %s    %s\n' '⠘⣫⡾⠇    ⢸⣿⢸⡇   ⣸⡇⣿⠇' "$(paint 2 'by LunaPrompts')" >&2
+  printf '  %s\n' '⠸⢟⣴⠇    ⢸⣿⢸⡇⠶⠶⠾⣛⣴⠟' >&2
+  printf '  %s      %s\n' '⢰⠟⢡⡆    ⠸⠟⢸⡇⠛⠛⠛⠉⠁' "$1" >&2
+  printf '  %s\n' '⢠⣿⠸⠷⠶⠶⠶⠶⢶⣿⢸⡇' >&2
+  printf '  %s\n\n' '⠚⠛⠛⠛⠛⠛⠛⠛⠛⠛⠘⠓⠂' >&2
+}
+
+# menu <question> <default> <label> <detail> [<label> <detail>]...: a question with an arrow-key
+# menu, as in akashic and Codex. Prints the chosen number; prints nothing when cancelled.
 menu() {
-  sel=$1; shift
-  n=$#
+  question=$1 sel=$2; shift 2
+  n=$(($# / 2))
   [ -n "$TTY" ] || return 0
   esc=$(printf '\033')
   old=$(stty -g <"$TTY") || return 0
@@ -45,30 +61,43 @@ menu() {
   stty -icanon -echo min 1 time 0 <"$TTY"
   printf '\033[?25l' >&2
   drawn=0 done=""
+  draw() {  # draw <text> over the previous drawing
+    [ "$drawn" -gt 0 ] && printf '\033[%sA\r\033[J' "$drawn" >&2
+    printf '%s\n' "$1" | sed 's/$/\r/' >&2
+    drawn=$(printf '%s\n' "$1" | wc -l | tr -d ' ')
+  }
   while :; do
-    # Draw (over the previous drawing).
-    [ "$drawn" -gt 0 ] && printf '\033[%sA' "$drawn" >&2
-    i=1
-    for o in "$@"; do
-      if [ "$i" -eq "$sel" ]; then
-        printf '\r\033[2K%s %s\n' "$(paint '38;5;141' '›')" "$(paint '1;38;5;141' "$i. $o")" >&2
+    out="  $(paint 1 "$question")
+"
+    j=1
+    while [ "$j" -le "$n" ]; do
+      eval "label=\${$((j * 2 - 1))} detail=\${$((j * 2))}"
+      if [ "$j" -eq "$sel" ]; then
+        out="$out
+  $(paint '38;5;141' "›") $(paint '38;5;141' "$j.") $(paint '1;38;5;141' "$label")
+       $(paint '38;5;141' "$detail")"
       else
-        printf '\r\033[2K  %s\n' "$i. $o" >&2
+        out="$out
+    $(paint 2 "$j.") $label
+       $(paint 2 "$detail")"
       fi
-      i=$((i + 1))
+      [ "$j" -lt "$n" ] && out="$out
+"
+      j=$((j + 1))
     done
-    printf '\r\033[2K\n\r\033[2K  %s\n' "$(paint 2 '↑/↓ select · enter confirm · esc cancel')" >&2
-    drawn=$((n + 2))
+    out="$out
+
+  $(paint 2 'Press ')enter$(paint 2 ' to continue · ')↑/↓$(paint 2 ' to choose · ')esc$(paint 2 ' to cancel')"
+    draw "$out"
     [ -n "$done" ] && break
-    # Read one key.
     key=$(dd bs=1 count=1 <"$TTY" 2>/dev/null)
     case "$key" in
       "") done=1 ;;  # Enter
       "$esc")
         stty min 0 time 1 <"$TTY"
-        rest=$(dd bs=1 count=2 <"$TTY" 2>/dev/null)
+        seq=$(dd bs=1 count=2 <"$TTY" 2>/dev/null)
         stty min 1 time 0 <"$TTY"
-        case "$rest" in
+        case "$seq" in
           "[A" | OA) sel=$((sel > 1 ? sel - 1 : n)) ;;
           "[B" | OB) sel=$((sel < n ? sel + 1 : 1)) ;;
           "") sel=0; break ;;  # Esc
@@ -80,6 +109,13 @@ menu() {
       [1-9]) [ "$key" -le "$n" ] && { sel=$key; done=1; } ;;
     esac
   done
+  # Fold the menu into one answered line.
+  if [ "$sel" -gt 0 ]; then
+    eval "answer=\${$((sel * 2 - 1))}"
+    draw "  $(paint 32 ✓) $question  $(paint 1 "$answer")"
+  else
+    draw "  $(paint 2 ✗) $question  $(paint 2 cancelled)"
+  fi
   stty "$old" <"$TTY"
   printf '\033[?25h' >&2
   trap - INT
@@ -125,20 +161,25 @@ fi
 
 # Opening a share installs nothing without a yes. (The plain install command is the yes.)
 if [ -n "$need" ] && [ -n "$share" ] && [ -z "${AKASHIC_YES:-}" ]; then
-  printf '\n  %s %s\n\n' "$(paint '38;5;141' '◆')" "$(paint 1 akashic)" >&2
+  brand "A conversation was shared with you"
   if [ -z "$have" ]; then
-    say "$(paint 1 'Opening this conversation needs akashic.')"
-    say "$(paint 2 "It isn't installed yet. It's open source: github.com/$REPO")"
+    say "Opening it needs akashic, which isn't installed on this computer yet."
+    say "$(paint 2 "Open source, from LunaPrompts: github.com/$REPO")"
     printf '\n' >&2
-    if [ "$(menu 1 'Install akashic and open it' 'Cancel')" != 1 ]; then
+    if [ "$(menu 'Install akashic?' 1 \
+      'Install and open the conversation' 'About 10 seconds; nothing else changes' \
+      'Cancel' 'Nothing is installed')" != 1 ]; then
       printf '\n' >&2
-      say "Nothing was installed."
+      say "$(paint 2 'Nothing was installed.')"
+      printf '\n' >&2
       exit 0
     fi
   else
-    say "$(paint 1 "A newer akashic is available ($have → ${latest:-latest}).")"
+    say "A newer akashic is available: $have → ${latest:-latest}."
     printf '\n' >&2
-    [ "$(menu 1 'Update and open' "Open with $have")" = 1 ] || need=""
+    [ "$(menu 'Update akashic?' 1 \
+      'Update and open' "Installs ${latest:-the latest} in place" \
+      "Open with $have" 'Skip the update this time')" = 1 ] || need=""
   fi
   printf '\n' >&2
 fi

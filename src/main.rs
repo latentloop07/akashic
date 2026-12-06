@@ -318,10 +318,10 @@ fn run() -> Result<()> {
             quick,
         } => {
             use akashic::setup;
-            ui::header(if uninstall {
-                "remove integrations"
+            ui::brand(if uninstall {
+                "Removing integrations"
             } else {
-                "setup"
+                "Setting up"
             });
             let mut steps: Vec<(&str, Result<String>)> = Vec::new();
             if !no_service {

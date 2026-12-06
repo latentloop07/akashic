@@ -11,7 +11,13 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 body { background-image: radial-gradient(60rem 30rem at 50% -10rem, color-mix(in srgb, var(--accent) 16%, transparent), transparent); min-height: 100vh; }
 main { max-width: 40rem; margin: 0 auto; padding: 3.5rem 1.5rem 4rem; }
-.brand { font-weight: 650; letter-spacing: .01em; margin-bottom: 3.5rem; }
+.brand { font-weight: 650; letter-spacing: .01em; margin-bottom: 3.5rem; display: flex; align-items: center; justify-content: space-between; }
+.by { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-weight: 500; font-size: .88rem; text-decoration: none; }
+.by:hover { color: var(--text); }
+.by img { border-radius: 5px; display: block; }
+.foot { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+.foot a { color: var(--text); text-decoration: none; }
+.foot a:hover { text-decoration: underline; }
 .mark { color: var(--accent); margin-right: .3rem; }
 .eyebrow { color: var(--accent); font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 .5rem; }
 h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 1rem; font-weight: 700; }
