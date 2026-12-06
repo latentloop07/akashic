@@ -273,7 +273,7 @@ pub fn share(cfg: &Config, a: ShareArgs) -> Result<()> {
         eprintln!("    Send the file, and send this command separately (it holds the key):");
         eprintln!();
         println!(
-            "    akashic open {} --key {}",
+            "    akashic open {} --key={}",
             path.file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default(),
@@ -368,7 +368,7 @@ fn share_from_hook(cfg: &Config, session: Option<&str>, no_code: bool) -> Result
         ));
         std::fs::write(&path, &p.sealed)?;
         return Ok(format!(
-            "✓ Shared “{title}” up to this message (as a file)\n\n  akashic open {} --key {}\n\n{}",
+            "✓ Shared “{title}” up to this message (as a file)\n\n  akashic open {} --key={}\n\n{}",
             path.display(),
             p.key.to_text(),
             details.join(" · ")

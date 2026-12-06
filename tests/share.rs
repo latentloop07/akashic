@@ -606,7 +606,7 @@ fn claude_prompt_hook_binary() {
     let reason = out["reason"].as_str().unwrap();
     assert!(reason.contains("up to this message"), "{reason}");
     let key = reason
-        .split("--key ")
+        .split("--key=")
         .nth(1)
         .unwrap()
         .split_whitespace()
@@ -653,4 +653,33 @@ fn bare_link_means_open() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("not a valid akashic link"));
+}
+
+/// Keys are base64url and may begin with `-`; the printed `--key=<key>` form must always parse.
+#[test]
+fn key_starting_with_dash_opens() {
+    let w = world();
+    let b = share_and_transport(&w, false);
+    let key = loop {
+        let k = ShareKey::generate();
+        if k.to_text().starts_with('-') {
+            break k;
+        }
+    };
+    let file = w.root.join("dash.akashic");
+    fs::write(&file, crypto::seal(&key, &b.pack().unwrap()).unwrap()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_akashic"))
+        .arg("open")
+        .arg(&file)
+        .arg(format!("--key={}", key.to_text()))
+        .args(["--in", "view"])
+        .env("AKASHIC_HOME", w.root.join("opener-home"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Done: changed two to TWO."));
 }
