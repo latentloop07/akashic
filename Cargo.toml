@@ -2,8 +2,15 @@
 name = "akashic"
 version = "0.1.0"
 edition = "2024"
-description = "A lifetime, lossless archive of AI coding-agent conversations (Claude Code, Codex)"
+description = "Share AI coding sessions with a link and continue them in Claude Code or Codex; a lifetime archive of every conversation"
 license = "Apache-2.0"
+repository = "https://github.com/latentloop07/akashic"
+homepage = "https://github.com/latentloop07/akashic"
+readme = "README.md"
+keywords = ["claude-code", "codex", "ai-agents", "share", "archive"]
+categories = ["command-line-utilities", "development-tools"]
+rust-version = "1.89"
+exclude = ["site/", "docs/assets/", ".github/"]
 
 [dependencies]
 anyhow = "1.0.105"

@@ -1,0 +1,38 @@
+name: Bug report
+description: Something doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Please don't paste real transcripts or share links here**: they can
+        contain code and secrets. For security problems, use
+        [private reporting](https://github.com/latentloop07/akashic/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. In Claude Code, type /akashic:share
+        2. On another machine, open the link and pick Codex
+        3. ...
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `akashic --version`, `claude --version`, `codex --version`, and your OS.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: akashic doctor
+      description: Output of `akashic doctor` (it contains no conversation data).
+      render: text

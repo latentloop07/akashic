@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- **Share by link.** `/akashic:share` in Claude Code, `!akashic share` in Codex, `akashic share`
+  anywhere. End-to-end encrypted (XChaCha20-Poly1305), stored as a secret GitHub gist or a file.
+- **Open in either harness.** Claude Code ⇄ Codex in both directions, with reasoning, native tool
+  calls, long outputs, compaction and permissions carried over; the code (HEAD, unpushed commits,
+  uncommitted changes, new files) restored into a fresh clone or worktree.
+- Clickable `https://` links through a static landing page that never sees the key; `akashic://`
+  links and paste-to-open in zsh.
+- `akashic setup` / `akashic doctor`: Claude Code plugin, link handler, shell integration and
+  background service in one step, with checks and fixes.
+- Secret scrubbing and account-data removal before sharing; containment of hostile shares.
+- Nightly live compatibility tests against the newest Claude Code and Codex releases.
+- One-step installer with prebuilt binaries for macOS and Linux (x86-64, ARM).
+
+### Archive (0.1)
+- Lifetime, byte-exact vault of Claude Code and Codex conversations; incremental, parallel,
+  crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
+  `verify`, `reindex`; launchd / systemd background service.

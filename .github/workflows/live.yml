@@ -34,7 +34,7 @@ jobs:
           else
             echo "::notice::ANTHROPIC_API_KEY / OPENAI_API_KEY secrets are not set; skipping."
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.keys.outputs.ok
       - uses: dtolnay/rust-toolchain@stable
         if: steps.keys.outputs.ok
