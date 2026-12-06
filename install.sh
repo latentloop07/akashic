@@ -21,15 +21,70 @@ say() { printf '  %s\n' "$*" >&2; }
 # Opening a share: stay quiet unless something needs saying; akashic draws the screen.
 die() { printf '  error: %s\n' "$*" >&2; exit 1; }
 
-# The keyboard, even when this script arrives through a pipe.
-have_tty() { [ -r /dev/tty ] && (: </dev/tty) 2>/dev/null; }
+# The keyboard, even when this script arrives through a pipe: the terminal's own device (Codex
+# can't read from /dev/tty on macOS), else /dev/tty.
+TTY=$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')
+case "$TTY" in
+  "" | "?" | "??") TTY=/dev/tty ;;
+  /dev/*) ;;
+  *) TTY="/dev/$TTY" ;;
+esac
+(: <"$TTY") 2>/dev/null || TTY=""
 
-# Ask a yes/no question on the terminal; Enter means yes.
-confirm() {
-  have_tty || return 1
-  printf '  %s [Y/n] ' "$1" >&2
-  read -r answer </dev/tty || return 1
-  case "$answer" in "" | y | Y | yes | Yes) return 0 ;; *) return 1 ;; esac
+paint() { if [ -z "${NO_COLOR:-}" ]; then printf '\033[%sm%s\033[0m' "$1" "$2"; else printf '%s' "$2"; fi; }
+
+# menu <default> <option>...: an arrow-key menu on the terminal (as in akashic and Codex).
+# Prints the chosen number; prints nothing when cancelled.
+menu() {
+  sel=$1; shift
+  n=$#
+  [ -n "$TTY" ] || return 0
+  esc=$(printf '\033')
+  old=$(stty -g <"$TTY") || return 0
+  trap 'stty "$old" <"$TTY"; printf "\033[?25h\n" >&2; exit 130' INT
+  stty -icanon -echo min 1 time 0 <"$TTY"
+  printf '\033[?25l' >&2
+  drawn=0 done=""
+  while :; do
+    # Draw (over the previous drawing).
+    [ "$drawn" -gt 0 ] && printf '\033[%sA' "$drawn" >&2
+    i=1
+    for o in "$@"; do
+      if [ "$i" -eq "$sel" ]; then
+        printf '\r\033[2K%s %s\n' "$(paint '38;5;141' '›')" "$(paint '1;38;5;141' "$i. $o")" >&2
+      else
+        printf '\r\033[2K  %s\n' "$i. $o" >&2
+      fi
+      i=$((i + 1))
+    done
+    printf '\r\033[2K\n\r\033[2K  %s\n' "$(paint 2 '↑/↓ select · enter confirm · esc cancel')" >&2
+    drawn=$((n + 2))
+    [ -n "$done" ] && break
+    # Read one key.
+    key=$(dd bs=1 count=1 <"$TTY" 2>/dev/null)
+    case "$key" in
+      "") done=1 ;;  # Enter
+      "$esc")
+        stty min 0 time 1 <"$TTY"
+        rest=$(dd bs=1 count=2 <"$TTY" 2>/dev/null)
+        stty min 1 time 0 <"$TTY"
+        case "$rest" in
+          "[A" | OA) sel=$((sel > 1 ? sel - 1 : n)) ;;
+          "[B" | OB) sel=$((sel < n ? sel + 1 : 1)) ;;
+          "") sel=0; break ;;  # Esc
+        esac
+        ;;
+      k) sel=$((sel > 1 ? sel - 1 : n)) ;;
+      j) sel=$((sel < n ? sel + 1 : 1)) ;;
+      q) sel=0; break ;;
+      [1-9]) [ "$key" -le "$n" ] && { sel=$key; done=1; } ;;
+    esac
+  done
+  stty "$old" <"$TTY"
+  printf '\033[?25h' >&2
+  trap - INT
+  [ "$sel" -gt 0 ] && echo "$sel"
+  return 0
 }
 
 # "1.2.3" -> comparable number (each part < 1000).
@@ -70,15 +125,22 @@ fi
 
 # Opening a share installs nothing without a yes. (The plain install command is the yes.)
 if [ -n "$need" ] && [ -n "$share" ] && [ -z "${AKASHIC_YES:-}" ]; then
-  printf '\n' >&2
+  printf '\n  %s %s\n\n' "$(paint '38;5;141' '◆')" "$(paint 1 akashic)" >&2
   if [ -z "$have" ]; then
-    if ! confirm "akashic is needed to open this conversation. Install it now?"; then
+    say "$(paint 1 'Opening this conversation needs akashic.')"
+    say "$(paint 2 "It isn't installed yet. It's open source: github.com/$REPO")"
+    printf '\n' >&2
+    if [ "$(menu 1 'Install akashic and open it' 'Cancel')" != 1 ]; then
+      printf '\n' >&2
       say "Nothing was installed."
       exit 0
     fi
-  elif ! confirm "A newer akashic is available ($have → ${latest:-latest}). Update now?"; then
-    need=""
+  else
+    say "$(paint 1 "A newer akashic is available ($have → ${latest:-latest}).")"
+    printf '\n' >&2
+    [ "$(menu 1 'Update and open' "Open with $have")" = 1 ] || need=""
   fi
+  printf '\n' >&2
 fi
 
 installed="$current"
@@ -184,9 +246,7 @@ if [ -n "$share" ]; then
     akashic://* | https://* | ak1.*) ;;
     *) share="akashic://$share" ;;
   esac
-  # Piped from curl, stdin is this script; the harness picker needs the keyboard.
-  if [ -r /dev/tty ] && (: </dev/tty) 2>/dev/null; then
-    exec "$installed" open "$share" </dev/tty
-  fi
+  # Piped from curl, stdin is this script; akashic and the harness need the keyboard.
+  [ -n "$TTY" ] && exec "$installed" open "$share" <"$TTY"
   exec "$installed" open "$share"
 fi

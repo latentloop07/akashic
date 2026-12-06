@@ -627,12 +627,8 @@ pub fn open(cfg: &Config, bundle: &Bundle, opts: &OpenOptions) -> Result<Opened>
             &cwd,
             &mut launch,
         )?);
-    } else if !m.permissions.is_empty() {
-        notes.push(
-            "the sharer's permission rules were not applied (use --apply-permissions to review and apply them)"
-                .into(),
-        );
     }
+    // Not applying the sharer's rules is the default; the share card already says so.
     Ok(Opened {
         target: opts.target,
         session_id,

@@ -45,10 +45,11 @@ terminal:
 ```text
 $ https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
 
-  Continue in
-    1  Claude Code    native
-    2  Codex          converted
-    3  Read it        in this terminal, nothing written
+  Where do you want to continue?
+
+› 1. Claude Code  native, exactly as it was
+  2. Codex        converted from Claude Code
+  3. Read it      here in the terminal, nothing written
 ```
 
 akashic writes a native session for the chosen harness, puts the code in place and starts the agent.

@@ -96,10 +96,13 @@ Its page has an **Open conversation** button and the same command.
 Then they pick a harness:
 
 ```text
-  Continue in
-    1  Claude Code    native
-    2  Codex          converted
-    3  Read it        in this terminal, nothing written
+  Where do you want to continue?
+
+› 1. Claude Code  native, exactly as it was
+  2. Codex        converted from Claude Code
+  3. Read it      here in the terminal, nothing written
+
+  ↑/↓ select · enter open · esc cancel
 ```
 
 ```sh

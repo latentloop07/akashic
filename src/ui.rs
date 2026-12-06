@@ -74,6 +74,202 @@ pub fn fail(msg: &str) {
     eprintln!("  {} {msg}", red("✗"));
 }
 
+/// One row of a [`select`] menu.
+pub struct Choice {
+    pub label: String,
+    pub detail: String,
+}
+
+impl Choice {
+    pub fn new(label: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            detail: detail.into(),
+        }
+    }
+}
+
+/// A menu in the style of Codex's prompts:
+///
+/// ```text
+/// › 1. Claude Code   native
+///   2. Codex         converted
+///
+///   ↑/↓ select · enter confirm · esc cancel
+/// ```
+///
+/// Arrow keys (or j/k) move, Enter confirms, a number picks that row, Esc / q / Ctrl-C cancel
+/// (`None`). Without a capable terminal it falls back to typing the number.
+pub fn select(choices: &[Choice], default: usize, action: &str) -> std::io::Result<Option<usize>> {
+    use std::io::Write;
+    let width = choices
+        .iter()
+        .map(|c| c.label.chars().count())
+        .max()
+        .unwrap_or(0);
+    let render = |sel: usize| -> Vec<String> {
+        let mut lines: Vec<String> = choices
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let label = format!("{}. {:<width$}", i + 1, c.label);
+                if i == sel {
+                    format!("{} {}  {}", accent("›"), bold(&accent(&label)), c.detail)
+                } else {
+                    format!("  {label}  {}", dim(&c.detail))
+                }
+            })
+            .collect();
+        lines.push(String::new());
+        lines.push(format!(
+            "  {}",
+            dim(&format!("↑/↓ select · enter {action} · esc cancel"))
+        ));
+        lines
+    };
+
+    let Some(_raw) = RawMode::enable() else {
+        // Plain fallback: numbered rows, type a number.
+        for line in render(default) {
+            eprintln!("{line}");
+        }
+        loop {
+            eprint!("  {} ", accent("›"));
+            std::io::stderr().flush()?;
+            let mut line = String::new();
+            if std::io::stdin().read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            match line.trim() {
+                "" => return Ok(Some(default)),
+                "q" | "esc" => return Ok(None),
+                n => match n.parse::<usize>() {
+                    Ok(n) if (1..=choices.len()).contains(&n) => return Ok(Some(n - 1)),
+                    _ => eprintln!("    {}", dim(&format!("type 1 to {}", choices.len()))),
+                },
+            }
+        }
+    };
+
+    let mut err = std::io::stderr();
+    let mut sel = default.min(choices.len().saturating_sub(1));
+    let mut drawn = 0;
+    let mut draw = |sel: usize, err: &mut std::io::Stderr| -> std::io::Result<()> {
+        if drawn > 0 {
+            write!(err, "\x1b[{drawn}A")?;
+        }
+        let lines = render(sel);
+        for line in &lines {
+            write!(err, "\r\x1b[2K{line}\r\n")?;
+        }
+        drawn = lines.len();
+        err.flush()
+    };
+    write!(err, "\x1b[?25l")?; // hide the cursor while choosing
+    draw(sel, &mut err)?;
+    let result = loop {
+        match read_key() {
+            Key::Up => sel = sel.checked_sub(1).unwrap_or(choices.len() - 1),
+            Key::Down => sel = (sel + 1) % choices.len(),
+            Key::Enter => break Some(sel),
+            Key::Digit(d) if (1..=choices.len()).contains(&d) => {
+                sel = d - 1;
+                draw(sel, &mut err)?;
+                break Some(sel);
+            }
+            Key::Cancel => break None,
+            Key::Other => continue,
+            Key::Digit(_) => continue,
+        }
+        draw(sel, &mut err)?;
+    };
+    write!(err, "\x1b[?25h")?;
+    err.flush()?;
+    Ok(result)
+}
+
+enum Key {
+    Up,
+    Down,
+    Enter,
+    Digit(usize),
+    Cancel,
+    Other,
+}
+
+fn read_byte(timeout_ms: i32) -> Option<u8> {
+    let mut pfd = libc::pollfd {
+        fd: 0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: poll/read on stdin with a valid one-element buffer.
+    unsafe {
+        if timeout_ms >= 0 && libc::poll(&mut pfd, 1, timeout_ms) <= 0 {
+            return None;
+        }
+        let mut b = 0u8;
+        (libc::read(0, (&mut b as *mut u8).cast(), 1) == 1).then_some(b)
+    }
+}
+
+fn read_key() -> Key {
+    match read_byte(-1) {
+        None | Some(3) | Some(4) | Some(b'q') => Key::Cancel, // EOF, Ctrl-C, Ctrl-D, q
+        Some(b'\r') | Some(b'\n') => Key::Enter,
+        Some(b'k') => Key::Up,
+        Some(b'j') => Key::Down,
+        Some(d @ b'1'..=b'9') => Key::Digit((d - b'0') as usize),
+        Some(0x1b) => match read_byte(40) {
+            None => Key::Cancel, // a lone Esc
+            Some(b'[') | Some(b'O') => match read_byte(40) {
+                Some(b'A') => Key::Up,
+                Some(b'B') => Key::Down,
+                _ => Key::Other,
+            },
+            Some(_) => Key::Other,
+        },
+        Some(_) => Key::Other,
+    }
+}
+
+/// Raw keyboard input on stdin until dropped (also on panic). `None` when stdin is not a
+/// terminal, the terminal is "dumb", or it can't be switched.
+struct RawMode(libc::termios);
+
+impl RawMode {
+    fn enable() -> Option<Self> {
+        use std::io::IsTerminal;
+        if !std::io::stdin().is_terminal()
+            || !std::io::stderr().is_terminal()
+            || std::env::var("TERM").is_ok_and(|t| t == "dumb")
+        {
+            return None;
+        }
+        // SAFETY: termios calls on fd 0 with a zero-initialized struct filled by tcgetattr.
+        unsafe {
+            let mut original: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(0, &mut original) != 0 {
+                return None;
+            }
+            let mut raw = original;
+            raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG);
+            raw.c_cc[libc::VMIN] = 1;
+            raw.c_cc[libc::VTIME] = 0;
+            (libc::tcsetattr(0, libc::TCSANOW, &raw) == 0).then_some(Self(original))
+        }
+    }
+}
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        // SAFETY: restores the attributes saved in `enable`.
+        unsafe {
+            libc::tcsetattr(0, libc::TCSANOW, &self.0);
+        }
+    }
+}
+
 /// `/Users/me/x` -> `~/x`.
 pub fn tilde(path: &str) -> String {
     if let Some(home) = dirs::home_dir() {

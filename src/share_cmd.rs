@@ -41,13 +41,12 @@ fn confirm(prompt: &str, default_yes: bool, yes: bool) -> Result<bool> {
     if !interactive() {
         bail!("{prompt} — run in a terminal to confirm, or pass --yes");
     }
-    let hint = if default_yes { "[Y/n]" } else { "[y/N]" };
-    let a = ask(&format!("{prompt} {hint} "))?.to_ascii_lowercase();
-    Ok(if a.is_empty() {
-        default_yes
-    } else {
-        a == "y" || a == "yes"
-    })
+    eprintln!("  {}", ui::bold(prompt));
+    eprintln!();
+    let choices = [ui::Choice::new("Yes", ""), ui::Choice::new("No", "")];
+    let picked = ui::select(&choices, if default_yes { 0 } else { 1 }, "confirm")?;
+    eprintln!();
+    Ok(picked == Some(0))
 }
 
 fn human(bytes: usize) -> String {
@@ -122,7 +121,7 @@ fn harness_name(source: &str) -> &'static str {
 fn card(b: &Bundle) {
     let m = &sanitized(&b.manifest);
     eprintln!(
-        "    {}",
+        "  {}",
         ui::bold(m.title.as_deref().unwrap_or("Untitled conversation"))
     );
     let mut meta = vec![
@@ -132,11 +131,12 @@ fn card(b: &Bundle) {
     if let Some(t) = &m.updated_at {
         meta.push(format!("active {}", ui::ago(t)));
     }
-    eprintln!("    {}", ui::dim(&meta.join(" · ")));
     if let Some(cwd) = &m.origin.cwd {
-        eprintln!("    {}", ui::dim(&format!("from {}", ui::tilde(cwd))));
+        meta.push(ui::tilde(cwd));
     }
-    eprintln!();
+    eprintln!("  {}", ui::dim(&meta.join(" · ")));
+
+    let mut facts = Vec::new();
     match &m.git {
         Some(g) => {
             let repo = g
@@ -144,50 +144,35 @@ fn card(b: &Bundle) {
                 .as_deref()
                 .map(akashic::share::code::normalize_remote)
                 .unwrap_or_else(|| "local repository".into());
-            let mut line = format!(
-                "code   {repo} · {}{}",
+            let mut code = format!(
+                "code from {repo} @ {}",
                 g.branch
                     .as_deref()
-                    .map(|b| format!("{b} @ "))
-                    .unwrap_or_default(),
-                ui::short_sha(&g.head)
+                    .map(|b| format!("{b} {}", ui::short_sha(&g.head)))
+                    .unwrap_or_else(|| ui::short_sha(&g.head).to_string())
             );
-            let mut extra = Vec::new();
-            if g.has_commits_bundle {
-                extra.push("unpushed commits");
+            if g.has_commits_bundle || g.has_patch || !g.untracked.is_empty() {
+                code.push_str(" + uncommitted changes");
             }
-            if g.has_patch || !g.untracked.is_empty() {
-                extra.push("uncommitted changes");
-            }
-            if !extra.is_empty() {
-                line.push_str(&format!(" + {}", extra.join(" + ")));
-            }
-            eprintln!("    {line}");
-            for (path, why) in g.skipped.iter().take(3) {
-                eprintln!(
-                    "    {}",
-                    ui::dim(&format!("       left out {path} ({why})"))
-                );
-            }
+            facts.push(code);
         }
-        None => eprintln!("    {}", ui::dim("code   not included")),
+        None => facts.push("conversation only, no code".into()),
     }
     let hidden: usize = m.redactions.values().sum();
     if hidden > 0 {
-        eprintln!(
-            "    secrets {} hidden before sharing",
-            ui::num(hidden as i64)
-        );
+        facts.push(format!("{} secrets removed", ui::num(hidden as i64)));
     }
-    if !m.permissions.allow.is_empty() || !m.permissions.deny.is_empty() {
-        eprintln!(
-            "    {}",
-            ui::dim(&format!(
-                "rules  {} permission rule(s), applied only with --apply-permissions",
-                m.permissions.allow.len() + m.permissions.deny.len()
-            ))
-        );
+    let rules = m.permissions.allow.len() + m.permissions.deny.len();
+    if rules > 0 {
+        facts.push(format!("{rules} permission rules (not applied)"));
     }
+    eprintln!("  {}", ui::dim(&facts.join(" · ")));
+    if let Some(g) = &m.git {
+        for (path, why) in g.skipped.iter().take(3) {
+            eprintln!("  {}", ui::dim(&format!("left out {path} ({why})")));
+        }
+    }
+    eprintln!();
 }
 
 pub struct ShareArgs {
@@ -476,56 +461,44 @@ fn choose_target(source: &str) -> Result<Target> {
     if !interactive() {
         bail!("choose where to open it with --in claude, --in codex, or --in view");
     }
-    let tag = |harness: &str| -> String {
-        if !on_path(harness) {
-            ui::yellow("not installed")
-        } else if source == harness {
-            ui::dim("native")
-        } else {
-            ui::dim("converted")
-        }
-    };
-    eprintln!();
-    eprintln!("  Continue in");
-    eprintln!(
-        "    {}  {:<15}{}",
-        ui::accent("1"),
-        "Claude Code",
-        tag("claude")
-    );
-    eprintln!("    {}  {:<15}{}", ui::accent("2"), "Codex", tag("codex"));
-    eprintln!(
-        "    {}  {:<15}{}",
-        ui::accent("3"),
-        "Read it",
-        ui::dim("in this terminal, nothing written")
-    );
-    // Default to the original harness when it is here, else the other one, else reading.
     let (has_claude, has_codex) = (on_path("claude"), on_path("codex"));
-    let default = match (source, has_claude, has_codex) {
-        ("codex", _, true) | (_, false, true) => "2",
-        (_, true, _) => "1",
-        _ => "3",
-    };
-    if !has_claude && !has_codex {
-        eprintln!();
-        ui::note(
-            "Neither is installed here yet. Read it now, or install one and open the link again:",
-        );
-        ui::note(&format!("  Claude Code  {CLAUDE_INSTALL}"));
-        ui::note(&format!("  Codex        {CODEX_INSTALL}"));
-    }
-    eprintln!();
-    loop {
-        let a = ask(&format!("Choose {}: ", ui::dim(&format!("[{default}]"))))?;
-        match if a.is_empty() { default } else { a.as_str() } {
-            "1" | "claude" => return Ok(Target::Claude),
-            "2" | "codex" => return Ok(Target::Codex),
-            "3" | "view" | "read" => return Ok(Target::View),
-            "q" | "quit" => bail!("cancelled"),
-            _ => eprintln!("    {}", ui::dim("type 1, 2 or 3 (q to quit)")),
+    let detail = |harness: &str, here: bool| -> String {
+        match (here, source == harness) {
+            (false, _) => "not installed".into(),
+            (true, true) => "native, exactly as it was".into(),
+            (true, false) => "converted from ".to_string() + harness_name(source),
         }
+    };
+    let choices = [
+        ui::Choice::new("Claude Code", detail("claude", has_claude)),
+        ui::Choice::new("Codex", detail("codex", has_codex)),
+        ui::Choice::new("Read it", "here in the terminal, nothing written"),
+    ];
+    // Default to the original harness when it is here, else the other one, else reading.
+    let default = match (source, has_claude, has_codex) {
+        ("codex", _, true) | (_, false, true) => 1,
+        (_, true, _) => 0,
+        _ => 2,
+    };
+    eprintln!("  {}", ui::bold("Where do you want to continue?"));
+    eprintln!();
+    let picked = ui::select(&choices, default, "open")?;
+    let target = match picked {
+        Some(0) => Target::Claude,
+        Some(1) => Target::Codex,
+        Some(_) => Target::View,
+        None => bail!("cancelled"),
+    };
+    if !has_claude && !has_codex && target == Target::View {
+        ui::note(&format!(
+            "To continue it later: install Claude Code ({CLAUDE_INSTALL})"
+        ));
+        ui::note(&format!(
+            "or Codex ({CODEX_INSTALL}), then open the link again."
+        ));
+        eprintln!();
     }
+    Ok(target)
 }
 
 fn load(cfg: &Config, a: &OpenArgs) -> Result<(Bundle, bool)> {
@@ -723,11 +696,42 @@ fn shell_quote(s: &str) -> String {
 #[cfg(unix)]
 fn launch(cmd: &[String], cwd: &Path) -> Result<()> {
     use std::os::unix::process::CommandExt;
+    reattach_terminal();
     let err = std::process::Command::new(&cmd[0])
         .args(&cmd[1..])
         .current_dir(cwd)
         .exec();
     Err(err).with_context(|| format!("starting {}", cmd[0]))
+}
+
+/// Give the harness the terminal's own device as stdin.
+///
+/// Opened through `curl … | sh`, akashic's stdin is the pipe or `/dev/tty`. Codex's terminal
+/// library cannot poll `/dev/tty` on macOS ("reader source not set" panic); it needs the device
+/// itself (e.g. `/dev/ttys003`). That is the device stderr (or stdout) is attached to.
+#[cfg(unix)]
+fn reattach_terminal() {
+    use std::ffi::{CStr, CString};
+    let name = |fd: libc::c_int| -> Option<CString> {
+        // SAFETY: ttyname returns null or a pointer to a static NUL-terminated buffer, copied
+        // before the next call.
+        let p = unsafe { libc::ttyname(fd) };
+        (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_owned())
+    };
+    let Some(device) = name(2).or_else(|| name(1)) else {
+        return;
+    };
+    if device.as_bytes() == b"/dev/tty" || name(0).as_ref() == Some(&device) {
+        return;
+    }
+    // SAFETY: plain fd syscalls on a path we own; failures leave stdin as it was.
+    unsafe {
+        let fd = libc::open(device.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+        if fd >= 0 {
+            libc::dup2(fd, 0);
+            libc::close(fd);
+        }
+    }
 }
 
 #[cfg(not(unix))]

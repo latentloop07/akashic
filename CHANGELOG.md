@@ -6,6 +6,19 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-06
+
+### Fixed
+- Choosing Codex after pasting the share command crashed Codex on macOS ("reader source not set"):
+  it was handed `/dev/tty` as its keyboard, which its terminal library can't poll. akashic and the
+  installer now pass the terminal's own device.
+
+### Changed
+- Menus in the style of Codex's prompts: arrow keys (or j/k) to move, Enter to confirm, a number
+  to pick, Esc to cancel. Used for choosing the harness, confirmations, and the installer's
+  install / update question.
+- A cleaner share card: title, one line of context, one line of what's included.
+
 ## [0.1.6] - 2026-12-06
 
 ### Changed
@@ -88,7 +101,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/luna-prompts/akashic/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/luna-prompts/akashic/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/luna-prompts/akashic/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/luna-prompts/akashic/compare/v0.1.3...v0.1.4
