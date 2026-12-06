@@ -45,15 +45,29 @@
     document.getElementById("install-section").hidden = true;
     document.title = "akashic · open shared conversation";
 
-    // If no app took the link, the page keeps focus: point at the install step.
+    // One button for everyone. It hands the link to akashic (if installed, the terminal opens), and
+    // in the same click copies the install-and-open command. If no app took the link, the page
+    // keeps focus, so say the command is on the clipboard and show it.
     document.getElementById("open").addEventListener("click", function () {
+      var command = document.getElementById("command").textContent;
+      var copied = false;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(command).then(function () { copied = true; }, function () {});
+      }
       var left = false;
       var onBlur = function () { left = true; };
       window.addEventListener("blur", onBlur, { once: true });
       setTimeout(function () {
         window.removeEventListener("blur", onBlur);
-        if (!left && !document.hidden) show("nothing");
-      }, 1600);
+        if (!left && !document.hidden) {
+          if (!copied) {
+            document.getElementById("copied-title").textContent =
+              "Copy the command below, paste it into your terminal and press Enter.";
+          }
+          show("copied");
+          document.getElementById("manual").open = true;
+        }
+      }, 1200);
     });
   }
 

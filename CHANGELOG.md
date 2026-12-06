@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-06
+
+### Changed
+- **One link for everyone.** Shares print just the link again. Its page has one **Open
+  conversation** button: with akashic installed, the terminal opens straight into the
+  conversation; without, the same click copies the install-and-open command, so it's one paste.
+
 ## [0.1.2] - 2026-12-06
 
 ### Added
@@ -48,7 +55,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/luna-prompts/akashic/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/luna-prompts/akashic/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/luna-prompts/akashic/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/luna-prompts/akashic/releases/tag/v0.1.0

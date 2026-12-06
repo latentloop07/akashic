@@ -27,7 +27,9 @@ own copy. `/akashic:share no-code` leaves the code out.
 
 ## Open
 
-**Without akashic** (or with an old version), paste the one-line command the share printed:
+Everyone gets the same link. Its page has one **Open conversation** button: with akashic
+installed it opens the terminal directly; without, it copies this command (and shows it), which
+works on any Mac or Linux terminal:
 
 ```sh
 curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s <token>

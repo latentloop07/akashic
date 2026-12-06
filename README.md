@@ -77,20 +77,18 @@ in (`gh auth login`); opening a link needs nothing extra.
 | Codex | `!akashic share` |
 | Any terminal | `akashic share` |
 
-You get two things to send:
+You get one link. It's all anyone needs:
 
 ```text
 https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
-
-curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s 5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
 ```
 
-- **The link** is for people who have akashic: they click it, or paste it into a terminal and press
-  Enter.
-- **The command** works for anyone on Mac or Linux: it installs akashic if it isn't there (or
-  updates it), then opens the conversation. Nothing else to do first.
+- **They have akashic:** they click the link and press **Open conversation** (or paste the link
+  into a terminal), and their terminal opens straight into it.
+- **They don't:** the same button copies one command that installs akashic and opens the
+  conversation. They paste it into a terminal and press Enter. Next time, it opens directly.
 
-Either way, they pick a harness:
+Then they pick a harness:
 
 ```text
   Continue in

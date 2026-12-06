@@ -43,4 +43,9 @@ code { font-family: var(--mono); font-size: .88em; }
 .already { display: flex; align-items: center; gap: 1rem; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .95rem; flex-wrap: wrap; }
 .button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); box-shadow: none; padding: .55rem 1.1rem; font-size: .92rem; }
 .button.secondary:hover { border-color: var(--accent); transform: none; box-shadow: none; }
+.callout { margin-top: 1.5rem; padding: 1rem 1.1rem; border-radius: .6rem; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); display: grid; gap: .25rem; }
+.callout span { color: var(--muted); font-size: .92rem; }
+.manual { margin-top: 2rem; }
+.manual summary { cursor: pointer; color: var(--muted); font-size: .92rem; margin-bottom: .75rem; }
+.manual summary:hover { color: var(--text); }
 [hidden] { display: none !important; }
