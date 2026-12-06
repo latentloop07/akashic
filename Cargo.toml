@@ -5,7 +5,6 @@ edition = "2024"
 description = "Share AI coding sessions with a link and continue them in Claude Code or Codex; a lifetime archive of every conversation"
 license = "Apache-2.0"
 repository = "https://github.com/luna-prompts/akashic"
-homepage = "https://github.com/luna-prompts/akashic"
 readme = "README.md"
 keywords = ["claude-code", "codex", "ai-agents", "share", "archive"]
 categories = ["command-line-utilities", "development-tools"]
