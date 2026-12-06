@@ -1,9 +1,9 @@
-# agentlog
+# akashic
 
 A lifetime, lossless archive of your AI coding-agent conversations.
 
 Claude Code deletes local transcripts after 30 days. Codex keeps everything, but only on one laptop,
-and compresses and moves files as they age. `agentlog` copies every byte into a vault that it never
+and compresses and moves files as they age. `akashic` copies every byte into a vault that it never
 deletes, then indexes the conversations so you can list, read, search and export them, for as long as
 you want.
 
@@ -14,29 +14,29 @@ compressed and archived ones).
 
 ```sh
 cargo install --path .
-agentlog sync                     # copy new data into ~/.agentlog and index it
-agentlog service install          # keep syncing every 5 minutes in the background
-agentlog sessions                 # newest first
-agentlog show 498068ab            # read a session (id or unique prefix)
-agentlog search "circuit breaker" # best match first; --recent newest first; --exhaustive ranks all
-agentlog raw 498068ab 42          # the original JSON line behind message #42
-agentlog export 498068ab > s.jsonl
-agentlog status                   # totals, disk use, history that survives only in the vault
-agentlog verify                   # re-hash the vault to detect disk corruption (2.4 GB in ~1 s)
+akashic sync                     # copy new data into ~/.akashic and index it
+akashic service install          # keep syncing every 5 minutes in the background
+akashic sessions                 # newest first
+akashic show 498068ab            # read a session (id or unique prefix)
+akashic search "circuit breaker" # best match first; --recent newest first; --exhaustive ranks all
+akashic raw 498068ab 42          # the original JSON line behind message #42
+akashic export 498068ab > s.jsonl
+akashic status                   # totals, disk use, history that survives only in the vault
+akashic verify                   # re-hash the vault to detect disk corruption (2.4 GB in ~1 s)
 ```
 
-`agentlog service install` uses launchd on macOS and a systemd user timer on Linux (`--dry-run` shows
-what it writes; `service status` and `service uninstall` manage it). Without it, run `agentlog sync`
-more often than every 30 days or keep `agentlog watch` running, so Claude Code's cleanup never runs
+`akashic service install` uses launchd on macOS and a systemd user timer on Linux (`--dry-run` shows
+what it writes; `service status` and `service uninstall` manage it). Without it, run `akashic sync`
+more often than every 30 days or keep `akashic watch` running, so Claude Code's cleanup never runs
 first.
 
-Paths can be overridden with `--home`, `--claude-home` and `--codex-home`, or `AGENTLOG_HOME`,
+Paths can be overridden with `--home`, `--claude-home` and `--codex-home`, or `AKASHIC_HOME`,
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. `--compress-after-days N` (default 7, 0 = never) controls vault
 compression.
 
 ## Guarantees
 
-- **Nothing is lost.** The vault is append-only from agentlog's side. If a source file is rewritten,
+- **Nothing is lost.** The vault is append-only from akashic's side. If a source file is rewritten,
   the previous copy is kept as `<file>.v1`, `.v2`... Deleting, archiving or compressing the source
   never touches the vault.
 - **Byte-exact.** Each vault file's SHA-256 is recorded; appends are verified against it before the
@@ -44,10 +44,10 @@ compression.
 - **Crash-safe.** New files are written to a temp file, fsynced and renamed. Index writes are
   idempotent, so a sync killed at any point resumes without duplicates or gaps. Tested by
   SIGKILL-ing syncs at random points.
-- **Verifiable.** `agentlog verify` re-hashes every vault file against its recorded SHA-256 and
+- **Verifiable.** `akashic verify` re-hashes every vault file against its recorded SHA-256 and
   exits non-zero on corruption or loss, so it can run from cron or monitoring.
 - **One sync at a time.** A lock file serializes `sync`, `watch`, the service and `reindex`.
-- **Rebuildable index.** `agentlog reindex` rebuilds everything from the vault alone, and produces
+- **Rebuildable index.** `akashic reindex` rebuilds everything from the vault alone, and produces
   exactly what incremental syncing produced (checked by export digests).
 
 ## Performance
@@ -83,7 +83,7 @@ How:
   buffer, which had made imports ~25% slower.
 - Relevance search ranks the newest 20,000 matches (`--exhaustive` ranks all); `--recent` streams
   newest first.
-- Set `AGENTLOG_PROFILE=1` to print where the writer spends its time.
+- Set `AKASHIC_PROFILE=1` to print where the writer spends its time.
 
 ## How it works
 
@@ -95,7 +95,7 @@ How:
 
 1. **Discover** source files and compare size and mtime with the last sync; unchanged files are
    skipped without being read.
-2. **Mirror** changed files into `~/.agentlog/vault/<key>`. Codex rollouts are keyed by file name, so
+2. **Mirror** changed files into `~/.akashic/vault/<key>`. Codex rollouts are keyed by file name, so
    compression to `.zst` and moves into `archived_sessions/` are recognized, not duplicated.
 3. **Parse** the vault copy (never the live file) into one normalized schema, resuming from a saved
    cursor. Before resuming, the last 4 KiB before the cursor is checked against its saved hash, so a
@@ -112,7 +112,7 @@ A **session** has `id` (`claude:<uuid>`, `claude:<uuid>/agent-<id>`, `codex:<thr
 A **message** has `seq`, `role`, `kind`, `ts`, `model`, `tool_name`, `tool_call_id`, `text`,
 `raw_line` and `raw_offset` (where its original line is in the vault). Kinds: `text`, `thinking`,
 `tool_call`, `tool_result`, `summary` (compaction), `meta` (injected context), `system`, `image`.
-Text longer than 64 KiB is truncated in the index only; `agentlog raw` prints the original.
+Text longer than 64 KiB is truncated in the index only; `akashic raw` prints the original.
 
 | Source entry | Indexed as |
 |---|---|

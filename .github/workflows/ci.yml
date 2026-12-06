@@ -31,21 +31,21 @@ jobs:
         shell: bash
         run: |
           cargo build --release
-          out=$(./target/release/agentlog --home "$RUNNER_TEMP/al" service install --dry-run)
+          out=$(./target/release/akashic --home "$RUNNER_TEMP/al" service install --dry-run)
           echo "$out"
           if [ "$RUNNER_OS" = "macOS" ]; then
-            echo "$out" | sed -n '/<?xml/,$p' > "$RUNNER_TEMP/agentlog.plist"
-            plutil -lint "$RUNNER_TEMP/agentlog.plist"
+            echo "$out" | sed -n '/<?xml/,$p' > "$RUNNER_TEMP/akashic.plist"
+            plutil -lint "$RUNNER_TEMP/akashic.plist"
           else
             echo "$out" | grep -q 'OnUnitActiveSec=300s'
-            echo "$out" | sed -n '/agentlog-sync.service:/,/^and /p' | sed '1d;$d' > "$RUNNER_TEMP/agentlog-sync.service"
-            systemd-analyze verify --user "$RUNNER_TEMP/agentlog-sync.service" || true
+            echo "$out" | sed -n '/akashic-sync.service:/,/^and /p' | sed '1d;$d' > "$RUNNER_TEMP/akashic-sync.service"
+            systemd-analyze verify --user "$RUNNER_TEMP/akashic-sync.service" || true
           fi
       - name: End-to-end sync on synthetic data
         shell: bash
         run: |
           home="$RUNNER_TEMP/e2e"
-          ./target/release/agentlog --home "$home/al" --claude-home tests/fixtures/claude \
+          ./target/release/akashic --home "$home/al" --claude-home tests/fixtures/claude \
             --codex-home tests/fixtures/codex sync
-          ./target/release/agentlog --home "$home/al" --claude-home tests/fixtures/claude \
+          ./target/release/akashic --home "$home/al" --claude-home tests/fixtures/claude \
             --codex-home tests/fixtures/codex search "circuit breaker" | grep -q codex:

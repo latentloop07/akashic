@@ -444,8 +444,8 @@ fn write_events(store: Store, rx: Receiver<Event>) -> Result<SyncReport> {
     let mut sids = std::collections::HashMap::new();
     let mut rows = 0usize;
     let mut since = Instant::now();
-    // AGENTLOG_PROFILE=1 prints where the writer spends its time.
-    let profile = std::env::var_os("AGENTLOG_PROFILE").is_some();
+    // AKASHIC_PROFILE=1 prints where the writer spends its time.
+    let profile = std::env::var_os("AKASHIC_PROFILE").is_some();
     let mut t_insert = Duration::ZERO;
     let mut t_commit = Duration::ZERO;
     let mut t_idle = Duration::ZERO;
@@ -522,7 +522,7 @@ fn acquire_lock(cfg: &Config) -> Result<File> {
     match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            eprintln!("another agentlog sync is running; waiting for it to finish");
+            eprintln!("another akashic sync is running; waiting for it to finish");
             file.lock()?;
         }
         Err(TryLockError::Error(e)) => return Err(e.into()),

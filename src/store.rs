@@ -1,5 +1,5 @@
 //! SQLite index over the vault: raw file bookkeeping, normalized sessions/messages, and FTS5 search.
-//! Everything except `raw_files` can be rebuilt from the vault with `agentlog reindex`.
+//! Everything except `raw_files` can be rebuilt from the vault with `akashic reindex`.
 //!
 //! Write path is idempotent: `begin_session(start_seq)` deletes any rows at or after `start_seq`
 //! before new ones are inserted, so a sync interrupted between commits never duplicates messages.

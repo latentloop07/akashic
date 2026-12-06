@@ -5,11 +5,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agentlog::config::Config;
-use agentlog::sources::SourceFilter;
-use agentlog::store::Store;
-use agentlog::sync::{reindex, sync};
-use agentlog::vault::Vault;
+use akashic::config::Config;
+use akashic::sources::SourceFilter;
+use akashic::store::Store;
+use akashic::sync::{reindex, sync};
+use akashic::vault::Vault;
 
 const CLAUDE_SESSION: &str = "projects/-tmp-demo/11111111-1111-4111-8111-111111111111.jsonl";
 const CODEX_ROLLOUT: &str =
@@ -31,7 +31,7 @@ impl Env {
         copy_dir(&fixtures.join("claude"), &tmp.path().join("claude"));
         copy_dir(&fixtures.join("codex"), &tmp.path().join("codex"));
         let cfg = Config {
-            home: tmp.path().join("agentlog"),
+            home: tmp.path().join("akashic"),
             claude_home: tmp.path().join("claude"),
             codex_home: tmp.path().join("codex"),
             compress_after,
@@ -54,7 +54,7 @@ impl Env {
         self.cfg.claude_home.join(CLAUDE_SESSION)
     }
 
-    fn sync(&self) -> agentlog::sync::SyncReport {
+    fn sync(&self) -> akashic::sync::SyncReport {
         let r = sync(&self.cfg, SourceFilter::All).unwrap();
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         r
@@ -96,8 +96,8 @@ fn codex_user_line(text: &str) -> String {
     )
 }
 
-fn packed(msgs: &[agentlog::model::Message]) -> Vec<agentlog::store::Packed> {
-    msgs.iter().cloned().map(agentlog::store::pack).collect()
+fn packed(msgs: &[akashic::model::Message]) -> Vec<akashic::store::Packed> {
+    msgs.iter().cloned().map(akashic::store::pack).collect()
 }
 
 /// Seqs must be 0..n with no gaps or duplicates.
@@ -513,7 +513,7 @@ fn subagent_metadata_change_updates_title() {
 
 #[test]
 fn search_orders_agree_on_small_result_sets() {
-    use agentlog::store::SearchOrder;
+    use akashic::store::SearchOrder;
     let env = Env::new();
     for i in 0..30 {
         append(
@@ -561,7 +561,7 @@ fn search_orders_agree_on_small_result_sets() {
 fn verify_detects_corruption_and_loss() {
     let env = Env::with_compression(None);
     env.sync();
-    let clean = agentlog::sync::verify(&env.cfg).unwrap();
+    let clean = akashic::sync::verify(&env.cfg).unwrap();
     assert_eq!(clean.checked, 6);
     assert!(clean.corrupt.is_empty() && clean.missing.is_empty());
 
@@ -573,7 +573,7 @@ fn verify_detects_corruption_and_loss() {
     fs::write(&rollout, bytes).unwrap();
     fs::remove_file(vault.join("claude/history.jsonl")).unwrap();
 
-    let r = agentlog::sync::verify(&env.cfg).unwrap();
+    let r = akashic::sync::verify(&env.cfg).unwrap();
     assert_eq!(r.corrupt, [format!("codex/rollouts/{CODEX_ROLLOUT}")]);
     assert_eq!(r.missing, ["claude/history.jsonl"]);
 }
@@ -582,7 +582,7 @@ fn verify_detects_corruption_and_loss() {
 fn verify_reads_compressed_vault() {
     let env = Env::with_compression(Some(Duration::ZERO));
     env.sync();
-    let r = agentlog::sync::verify(&env.cfg).unwrap();
+    let r = akashic::sync::verify(&env.cfg).unwrap();
     assert_eq!(r.checked, 6);
     assert!(r.corrupt.is_empty() && r.missing.is_empty(), "{r:?}");
 }

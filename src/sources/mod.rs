@@ -217,7 +217,7 @@ fn cap_text(text: &mut String) {
     }
     text.truncate(cut);
     text.push_str(&format!(
-        "\n… [truncated in index: {total} bytes; full text kept in the vault, see `agentlog raw`]"
+        "\n… [truncated in index: {total} bytes; full text kept in the vault, see `akashic raw`]"
     ));
 }
 

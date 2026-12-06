@@ -6,10 +6,10 @@ use anyhow::{Context, Result};
 /// Default idle time before a vault file is zstd-compressed (matches Codex's own 7 days).
 pub const DEFAULT_COMPRESS_AFTER_DAYS: u64 = 7;
 
-/// Where agentlog keeps its data and where it looks for each agent's files.
+/// Where akashic keeps its data and where it looks for each agent's files.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// agentlog's own directory (vault + index). Default: ~/.agentlog
+    /// akashic's own directory (vault + index). Default: ~/.akashic
     pub home: PathBuf,
     /// Claude Code config directory. Default: $CLAUDE_CONFIG_DIR or ~/.claude
     pub claude_home: PathBuf,
@@ -31,8 +31,8 @@ impl Config {
         let days = compress_after_days.unwrap_or(DEFAULT_COMPRESS_AFTER_DAYS);
         Ok(Self {
             home: home
-                .or_else(|| env("AGENTLOG_HOME"))
-                .unwrap_or_else(|| user.join(".agentlog")),
+                .or_else(|| env("AKASHIC_HOME"))
+                .unwrap_or_else(|| user.join(".akashic")),
             claude_home: claude_home
                 .or_else(|| env("CLAUDE_CONFIG_DIR"))
                 .unwrap_or_else(|| user.join(".claude")),

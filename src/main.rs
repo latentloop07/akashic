@@ -5,17 +5,17 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use agentlog::config::Config;
-use agentlog::sources::SourceFilter;
-use agentlog::store::{RANK_CANDIDATES, SearchOrder, Store};
-use agentlog::sync::{self, SyncReport};
-use agentlog::vault::Vault;
+use akashic::config::Config;
+use akashic::sources::SourceFilter;
+use akashic::store::{RANK_CANDIDATES, SearchOrder, Store};
+use akashic::sync::{self, SyncReport};
+use akashic::vault::Vault;
 
 /// A lifetime, lossless archive of your Claude Code and Codex conversations.
 #[derive(Parser)]
-#[command(name = "agentlog", version)]
+#[command(name = "akashic", version)]
 struct Cli {
-    /// agentlog data directory [env: AGENTLOG_HOME] [default: ~/.agentlog]
+    /// akashic data directory [env: AKASHIC_HOME] [default: ~/.akashic]
     #[arg(long, global = true)]
     home: Option<PathBuf>,
     /// Claude Code directory [env: CLAUDE_CONFIG_DIR] [default: ~/.claude]
@@ -171,10 +171,10 @@ fn main() -> Result<()> {
         Command::Service { action } => {
             let out = match action {
                 ServiceAction::Install { interval, dry_run } => {
-                    agentlog::service::install(&cfg, interval.max(30), dry_run)?
+                    akashic::service::install(&cfg, interval.max(30), dry_run)?
                 }
-                ServiceAction::Uninstall => agentlog::service::uninstall()?,
-                ServiceAction::Status => agentlog::service::status(&cfg)?,
+                ServiceAction::Uninstall => akashic::service::uninstall()?,
+                ServiceAction::Status => akashic::service::status(&cfg)?,
             };
             println!("{out}");
         }
@@ -203,7 +203,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             if rows.is_empty() {
-                println!("no sessions archived yet; run `agentlog sync`");
+                println!("no sessions archived yet; run `akashic sync`");
                 return Ok(());
             }
             let width = rows

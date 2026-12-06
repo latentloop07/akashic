@@ -1,5 +1,5 @@
 [package]
-name = "agentlog"
+name = "akashic"
 version = "0.1.0"
 edition = "2024"
 description = "A lifetime, lossless archive of AI coding-agent conversations (Claude Code, Codex)"

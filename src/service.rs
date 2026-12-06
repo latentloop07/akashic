@@ -1,8 +1,8 @@
-//! Background capture: run `agentlog sync` on a timer so history is archived before any source
+//! Background capture: run `akashic sync` on a timer so history is archived before any source
 //! tool deletes it (Claude Code: 30 days by default).
 //!
-//! - macOS: a per-user launchd agent (`~/Library/LaunchAgents/dev.agentlog.sync.plist`).
-//! - Linux: a systemd user timer (`~/.config/systemd/user/agentlog-sync.{service,timer}`).
+//! - macOS: a per-user launchd agent (`~/Library/LaunchAgents/dev.akashic.sync.plist`).
+//! - Linux: a systemd user timer (`~/.config/systemd/user/akashic-sync.{service,timer}`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::config::Config;
 
-const LABEL: &str = "dev.agentlog.sync";
+const LABEL: &str = "dev.akashic.sync";
 
 /// The command the service runs: this binary with the current configuration pinned explicitly,
 /// so the service does not depend on environment variables.
@@ -90,12 +90,12 @@ pub fn systemd_units(exe: &Path, cfg: &Config, interval_secs: u64) -> (String, S
     };
     let exec: Vec<String> = sync_args(exe, cfg).iter().map(quote).collect();
     let service = format!(
-        "[Unit]\nDescription=agentlog: archive AI coding-agent conversations\n\n\
+        "[Unit]\nDescription=akashic: archive AI coding-agent conversations\n\n\
          [Service]\nType=oneshot\nExecStart={}\nNice=10\nIOSchedulingClass=idle\n",
         exec.join(" ")
     );
     let timer = format!(
-        "[Unit]\nDescription=Run agentlog sync periodically\n\n\
+        "[Unit]\nDescription=Run akashic sync periodically\n\n\
          [Timer]\nOnBootSec=2min\nOnUnitActiveSec={interval_secs}s\nPersistent=true\n\n\
          [Install]\nWantedBy=timers.target\n"
     );
@@ -150,20 +150,20 @@ pub fn install(cfg: &Config, interval_secs: u64, dry_run: bool) -> Result<String
         let dir = user_home()?.join(".config/systemd/user");
         if dry_run {
             return Ok(format!(
-                "{notes}would write {0}/agentlog-sync.service:\n{service}\nand {0}/agentlog-sync.timer:\n{timer}",
+                "{notes}would write {0}/akashic-sync.service:\n{service}\nand {0}/akashic-sync.timer:\n{timer}",
                 dir.display()
             ));
         }
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("agentlog-sync.service"), service)?;
-        std::fs::write(dir.join("agentlog-sync.timer"), timer)?;
+        std::fs::write(dir.join("akashic-sync.service"), service)?;
+        std::fs::write(dir.join("akashic-sync.timer"), timer)?;
         run(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
-        run(Command::new("systemctl").args(["--user", "enable", "--now", "agentlog-sync.timer"]))?;
+        run(Command::new("systemctl").args(["--user", "enable", "--now", "akashic-sync.timer"]))?;
         Ok(format!(
-            "{notes}installed systemd user timer agentlog-sync.timer (every {interval_secs}s)"
+            "{notes}installed systemd user timer akashic-sync.timer (every {interval_secs}s)"
         ))
     } else {
-        bail!("background service is supported on macOS and Linux; run `agentlog watch` instead")
+        bail!("background service is supported on macOS and Linux; run `akashic watch` instead")
     }
 }
 
@@ -181,14 +181,14 @@ pub fn uninstall() -> Result<String> {
             "--user",
             "disable",
             "--now",
-            "agentlog-sync.timer",
+            "akashic-sync.timer",
         ]));
         let dir = user_home()?.join(".config/systemd/user");
-        for unit in ["agentlog-sync.service", "agentlog-sync.timer"] {
+        for unit in ["akashic-sync.service", "akashic-sync.timer"] {
             let _ = std::fs::remove_file(dir.join(unit));
         }
         let _ = run(Command::new("systemctl").args(["--user", "daemon-reload"]));
-        Ok("removed systemd user timer agentlog-sync.timer".into())
+        Ok("removed systemd user timer akashic-sync.timer".into())
     } else {
         bail!("background service is supported on macOS and Linux")
     }
@@ -218,7 +218,7 @@ pub fn status(cfg: &Config) -> Result<String> {
         run(Command::new("systemctl").args([
             "--user",
             "status",
-            "agentlog-sync.timer",
+            "akashic-sync.timer",
             "--no-pager",
         ]))
         .unwrap_or_else(|_| "not installed".into())
@@ -248,7 +248,7 @@ mod tests {
 
     fn cfg() -> Config {
         Config {
-            home: "/Users/a b/.agentlog".into(),
+            home: "/Users/a b/.akashic".into(),
             claude_home: "/Users/a b/.claude".into(),
             codex_home: "/Users/a&b/.codex".into(),
             compress_after: Some(Duration::from_secs(7 * 86_400)),
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn plist_pins_paths_and_escapes() {
-        let p = launchd_plist(Path::new("/usr/local/bin/agentlog"), &cfg(), 300);
+        let p = launchd_plist(Path::new("/usr/local/bin/akashic"), &cfg(), 300);
         assert!(p.contains("<string>/Users/a&amp;b/.codex</string>"));
         assert!(p.contains("<integer>300</integer>"));
         assert!(p.contains("<string>--compress-after-days</string>\n        <string>7</string>"));
@@ -266,8 +266,8 @@ mod tests {
 
     #[test]
     fn systemd_quotes_spaces() {
-        let (service, timer) = systemd_units(Path::new("/usr/bin/agentlog"), &cfg(), 600);
-        assert!(service.contains("--home \"/Users/a b/.agentlog\""));
+        let (service, timer) = systemd_units(Path::new("/usr/bin/akashic"), &cfg(), 600);
+        assert!(service.contains("--home \"/Users/a b/.akashic\""));
         assert!(timer.contains("OnUnitActiveSec=600s"));
     }
 }

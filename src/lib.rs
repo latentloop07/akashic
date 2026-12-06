@@ -1,4 +1,4 @@
-//! agentlog: a lifetime, lossless archive of AI coding-agent conversations.
+//! akashic: a lifetime, lossless archive of AI coding-agent conversations.
 //!
 //! Pipeline: discover source files -> mirror raw bytes into the vault (never deleted)
 //! -> parse the vault copy into a normalized schema -> index in SQLite with full-text search.

@@ -1,7 +1,7 @@
 //! The raw vault: byte-exact copies of every source file, kept forever.
 //!
 //! Guarantees:
-//! - Nothing in the vault is deleted by agentlog. A rewritten source keeps the previous copy as
+//! - Nothing in the vault is deleted by akashic. A rewritten source keeps the previous copy as
 //!   `<key>.v<N>` (or `<key>.v<N>.zst`).
 //! - Constant memory: sources are streamed. An append is detected by hashing the source's first
 //!   `vault_size` bytes and comparing with the vault's recorded SHA-256, then only the tail is copied.

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub const PARSER_VERSION: i64 = 4;
 
 /// Longest text kept in the index per message. The vault always keeps the full original;
-/// `agentlog raw <session> <seq>` prints it.
+/// `akashic raw <session> <seq>` prints it.
 pub const MAX_INDEXED_TEXT: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
