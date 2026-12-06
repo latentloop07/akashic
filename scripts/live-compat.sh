@@ -84,6 +84,15 @@ check() {
     log "✗ $name: unexpected open output: $launch"; return 1
   fi
   created+=("$new")
+  # Codex edits earlier prompts only in paginated threads; an opened thread must be one.
+  if [ "$to" = codex ] && codex migrate-rollouts --help >/dev/null 2>&1; then
+    local rollout
+    rollout=$(find "$CODEX_HOME_DIR/sessions" -name "rollout-*-$new.jsonl" | head -1)
+    if ! head -1 "$rollout" 2>/dev/null | grep -q '"history_mode":"paginated"'; then
+      log "✗ $name: the opened Codex thread is not paginated (prompts could not be edited)"
+      return 1
+    fi
+  fi
   local q="Without using any tools: what exact code word did codeword.txt contain earlier in this conversation? Reply with only the code word."
   if [ "$to" = claude ]; then
     answer=$(cd "$cwd" && claude -p --resume "$new" "$q" "${claude_args[@]}" \

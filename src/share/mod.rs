@@ -77,6 +77,75 @@ pub fn local_emails() -> Vec<String> {
     out
 }
 
+/// A Codex thread whose earlier prompt was edited lives in a new rollout that holds only what
+/// came after the edit; its `session_meta.history_base` names the file (and the ordinal) the rest
+/// comes from. Put that prefix back so the share is the whole conversation as Codex shows it.
+fn codex_with_base(
+    store: &Store,
+    vault: &Vault,
+    mut text: Vec<u8>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<u8>> {
+    for _ in 0..32 {
+        let first = text.split(|&b| b == b'\n').next().unwrap_or_default();
+        let Ok(meta) = serde_json::from_slice::<Value>(first) else {
+            break;
+        };
+        let base = &meta["payload"]["history_base"];
+        let (Some(rollout), Some(end)) = (
+            base["thread_id"].as_str(),
+            base["end_ordinal_exclusive"].as_u64(),
+        ) else {
+            break;
+        };
+        let key = store.all_raw_files()?.into_iter().find(|f| {
+            f.logical_key.starts_with("codex/rollouts/")
+                && f.logical_key
+                    .trim_end_matches(".jsonl")
+                    .strip_suffix(rollout)
+                    .is_some_and(|rest| rest.ends_with('-') || rest.ends_with('_'))
+        });
+        let Some(key) = key else {
+            warnings.push(
+                "the start of this Codex thread is no longer on this computer; \
+                 the share begins at its last edited prompt"
+                    .into(),
+            );
+            break;
+        };
+        let prior = vault.read_all(&key.logical_key)?;
+        let mut joined = Vec::with_capacity(prior.len() + text.len());
+        for line in prior.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+            let ordinal = serde_json::from_slice::<Value>(line)
+                .ok()
+                .and_then(|v| v["ordinal"].as_u64());
+            if ordinal.is_some_and(|o| o < end) {
+                joined.extend_from_slice(line);
+                joined.push(b'\n');
+            }
+        }
+        joined.extend_from_slice(&text);
+        text = joined;
+    }
+    // The history is inline now; a reference to a file the opener doesn't have would break it.
+    let mut out = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(|&b| b == b'\n') {
+        match serde_json::from_slice::<Value>(line) {
+            Ok(mut v)
+                if v["type"] == "session_meta" && v["payload"].get("history_base").is_some() =>
+            {
+                if let Some(p) = v["payload"].as_object_mut() {
+                    p.remove("history_base");
+                }
+                out.extend_from_slice(v.to_string().as_bytes());
+                out.push(b'\n');
+            }
+            _ => out.extend_from_slice(line),
+        }
+    }
+    Ok(out)
+}
+
 /// Pack an archived session into a bundle.
 pub fn build(cfg: &Config, store: &Store, row: &SessionRow, opts: &ShareOptions) -> Result<Built> {
     let vault = Vault::open(cfg.vault_dir())?;
@@ -95,9 +164,12 @@ pub fn build(cfg: &Config, store: &Store, row: &SessionRow, opts: &ShareOptions)
     let mut warnings = Vec::new();
     let mut perms = Permissions::default();
 
-    let main = vault
+    let mut main = vault
         .read_all(&row.raw_key)
         .with_context(|| format!("reading {} from the vault", row.raw_key))?;
+    if s.source == "codex" {
+        main = codex_with_base(store, &vault, main, &mut warnings)?;
+    }
     match s.source.as_str() {
         "claude" => {
             let cleaned = native::clean_claude(&main, &mut redactor);
@@ -359,6 +431,76 @@ fn safe_dir_name(name: Option<&str>) -> String {
     } else {
         "shared-project".to_string()
     }
+}
+
+/// `thread/read` one thread through `codex app-server`, so Codex records it in its index.
+fn index_codex_thread(codex_home: &Path, thread_id: &str) {
+    use std::io::{BufRead, Write};
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("codex")
+        .arg("app-server")
+        .env("CODEX_HOME", codex_home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    };
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"clientInfo": {"name": "akashic", "version": env!("CARGO_PKG_VERSION")}}}),
+        json!({"jsonrpc": "2.0", "method": "initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "thread/read",
+               "params": {"threadId": thread_id}}),
+    ];
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if serde_json::from_str::<Value>(&line).is_ok_and(|v| v["id"] == 2) {
+                let _ = tx.send(());
+                break;
+            }
+        }
+    });
+    let sent = requests.iter().all(|r| writeln!(stdin, "{r}").is_ok());
+    if sent {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(15));
+    }
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Codex edits earlier prompts (`thread/revert`) only in paginated threads, a format with record
+/// ordinals and a SQLite projection that Codex builds itself. A rollout akashic writes is in the
+/// older legacy format, so ask Codex to migrate it the way it migrates its own old sessions.
+/// Older Codex versions have no migration (and no revert); then nothing changes.
+pub fn paginate_codex(codex_home: &Path, thread_id: &str, file: &Path) {
+    let first = std::fs::File::open(file).ok().and_then(|f| {
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(f), &mut line).ok()?;
+        Some(line)
+    });
+    if first.is_some_and(|l| l.contains("\"history_mode\":\"paginated\"")) {
+        return;
+    }
+    // Migration needs the thread in Codex's SQLite index, which Codex fills the first time it
+    // reads a thread. Reading it once through the app server does that.
+    index_codex_thread(codex_home, thread_id);
+    let _ = std::process::Command::new("codex")
+        .args(["migrate-rollouts", "--apply", "--thread", thread_id])
+        .env("CODEX_HOME", codex_home)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 fn installed_version(cmd: &str) -> Option<String> {

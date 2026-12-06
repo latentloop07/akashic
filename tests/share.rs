@@ -761,3 +761,88 @@ fn codex_file_name_cannot_traverse() {
     let o = opts(Target::Codex, root.join("work2"));
     let _ = o;
 }
+
+/// Codex keeps an edited thread (`thread/revert`) as a new `<thread>_<rollout>` file holding only
+/// what came after the edit; its `history_base` points into the original file. A share takes the
+/// current file and puts the prefix back, so the opener gets the conversation as Codex shows it.
+#[test]
+fn edited_codex_thread_shares_current_branch_with_its_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let sharer = cfg(&root.join("sharer"));
+    let thread = "019a0000-0000-7000-8000-0000000000aa";
+    let rollout = "019a0000-0000-7000-8000-0000000000bb";
+    let day = sharer.codex_home.join("sessions/2026/12/01");
+    fs::create_dir_all(&day).unwrap();
+    let meta = |ordinal: u64, base: Option<Value>| {
+        let mut p = json!({"id": thread, "session_id": thread, "timestamp": "2026-12-01T10:00:00.000Z",
+                           "cwd": "/w", "originator": "codex-tui", "cli_version": "0.174.0",
+                           "source": "cli", "model_provider": "openai", "history_mode": "paginated"});
+        if let Some(b) = base {
+            p["history_base"] = b;
+        }
+        json!({"timestamp": "2026-12-01T10:00:00.000Z", "ordinal": ordinal, "type": "session_meta", "payload": p})
+    };
+    let user = |ordinal: u64, text: &str| {
+        json!({"timestamp": "2026-12-01T10:00:01.000Z", "ordinal": ordinal, "type": "response_item",
+               "payload": {"type": "message", "role": "user",
+                           "content": [{"type": "input_text", "text": text}]}})
+    };
+    let lines = |rows: Vec<Value>| {
+        rows.iter()
+            .map(|r| r.to_string() + "\n")
+            .collect::<String>()
+    };
+    fs::write(
+        day.join(format!("rollout-2026-12-01T10-00-00-{thread}.jsonl")),
+        lines(vec![
+            meta(0, None),
+            user(1, "first prompt"),
+            user(2, "second prompt"),
+            user(3, "prompt that was edited away"),
+        ]),
+    )
+    .unwrap();
+    fs::write(
+        day.join(format!(
+            "rollout-2026-12-01T10-05-00-{thread}_{rollout}.jsonl"
+        )),
+        lines(vec![
+            meta(
+                3,
+                Some(
+                    json!({"thread_id": thread, "end_ordinal_exclusive": 3, "end_byte_offset": 1}),
+                ),
+            ),
+            user(4, "the edited prompt"),
+        ]),
+    )
+    .unwrap();
+    akashic::sync::sync(&sharer, SourceFilter::All).unwrap();
+    let store = Store::open(&sharer.db_path()).unwrap();
+    let row = store.current_codex_rollout(thread).unwrap().unwrap();
+    assert!(row.raw_key.contains(rollout), "{}", row.raw_key);
+    let built = share::build(
+        &sharer,
+        &store,
+        &row,
+        &ShareOptions {
+            include_code: false,
+            redact: true,
+            scrub_literals: vec![],
+        },
+    )
+    .unwrap();
+    let b = Bundle::unpack(&built.bundle.pack().unwrap()).unwrap();
+    let text = b
+        .session_files()
+        .find(|(rel, _)| *rel == "rollout.jsonl")
+        .map(|(_, d)| String::from_utf8_lossy(d).to_string())
+        .expect("rollout in bundle");
+    let first = text.find("first prompt").expect("history before the edit");
+    let second = text.find("second prompt").expect("history before the edit");
+    let edited = text.find("the edited prompt").expect("the current branch");
+    assert!(first < second && second < edited);
+    assert!(!text.contains("edited away"));
+    assert!(!text.contains("history_base"));
+}

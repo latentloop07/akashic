@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-06
+
+### Fixed
+- Editing an earlier prompt in Codex (Esc Esc) failed in opened conversations with
+  "thread/revert only supports paginated threads". akashic now has Codex index the opened thread
+  and migrate it to Codex's paginated format before resuming, so prompts can be edited as in any
+  native Codex thread.
+- Sharing a Codex thread after editing one of its prompts sent the old branch. akashic now shares
+  the thread's current branch, together with the history before the edit.
+
 ## [0.1.8] - 2026-12-06
 
 ### Changed
@@ -112,7 +122,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/luna-prompts/akashic/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/luna-prompts/akashic/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/luna-prompts/akashic/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/luna-prompts/akashic/compare/v0.1.5...v0.1.6

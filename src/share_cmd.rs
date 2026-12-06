@@ -53,6 +53,17 @@ fn human(bytes: usize) -> String {
 
 /// The session to share: an explicit id, else the newest one started in this directory.
 fn pick_session(store: &Store, id: Option<&str>) -> Result<SessionRow> {
+    let row = pick_any_session(store, id)?;
+    if row.session.source == "codex" {
+        let thread = row.session.native_id.split('_').next().unwrap_or_default();
+        if let Some(current) = store.current_codex_rollout(thread)? {
+            return Ok(current);
+        }
+    }
+    Ok(row)
+}
+
+fn pick_any_session(store: &Store, id: Option<&str>) -> Result<SessionRow> {
     if let Some(id) = id {
         return store.find_session(id);
     }
@@ -546,7 +557,7 @@ fn load(cfg: &Config, a: &OpenArgs) -> Result<(Bundle, bool)> {
     // One of this machine's own sessions, opened in another harness.
     let _ = sync::sync(cfg, SourceFilter::All);
     let store = Store::open(&cfg.db_path())?;
-    let row = store.find_session(&a.what).with_context(|| {
+    let row = pick_session(&store, Some(&a.what)).with_context(|| {
         format!(
             "'{}' is not a share code, a share file, or a session id",
             a.what
@@ -624,6 +635,9 @@ pub fn open(cfg: &Config, a: OpenArgs) -> Result<()> {
             max_inline: a.max_inline.max(2048),
         },
     )?;
+    if opened.target == Target::Codex {
+        share::paginate_codex(&cfg.codex_home, &opened.session_id, &opened.file);
+    }
     let cwd = ui::tilde(&opened.cwd.to_string_lossy());
     if restore_code && bundle.manifest.git.is_some() {
         let branch = opened

@@ -418,6 +418,20 @@ impl Store {
         )
     }
 
+    /// The rollout a Codex thread currently uses. Editing an earlier prompt (`thread/revert`)
+    /// moves the thread to a new `<thread>_<rollout>` file and leaves the old one as history;
+    /// the newest file (the timestamp leads the file name) is the one Codex resumes.
+    pub fn current_codex_rollout(&self, thread_id: &str) -> Result<Option<SessionRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "{SESSION_SELECT_COLS} FROM sessions
+             WHERE source = 'codex' AND parent_id IS NULL
+               AND (native_id = ?1 OR substr(native_id, 1, length(?1) + 1) = ?1 || '_')
+             ORDER BY raw_key DESC LIMIT 1"
+        ))?;
+        let mut rows = stmt.query_map(params![thread_id], session_row)?;
+        Ok(rows.next().transpose()?)
+    }
+
     pub fn messages(&self, session_id: &str) -> Result<Vec<Message>> {
         let mut stmt = self.conn.prepare(
             "SELECT m.seq, m.native_id, m.parent_id, m.role, m.kind, m.ts, m.model, m.tool_name,
