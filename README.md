@@ -40,7 +40,7 @@ byte-exact copy of every conversation, searchable in milliseconds.
 ## Install
 
 ```sh
-git clone https://github.com/latentloop07/akashic && ./akashic/install.sh
+curl -fsSL https://raw.githubusercontent.com/latentloop07/akashic/main/install.sh | sh
 ```
 
 The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
@@ -55,9 +55,11 @@ Running it again is safe. `akashic doctor` checks every piece and says how to fi
 `akashic setup --uninstall` removes it all.
 
 <details>
-<summary>Build from source manually</summary>
+<summary>Install from a clone, or build manually</summary>
 
 ```sh
+git clone https://github.com/latentloop07/akashic && ./akashic/install.sh
+# or
 cargo install --locked --git https://github.com/latentloop07/akashic
 akashic setup
 ```

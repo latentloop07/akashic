@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
 ### Added
 - **Share by link.** `/akashic:share` in Claude Code, `!akashic share` in Codex, `akashic share`
   anywhere. End-to-end encrypted (XChaCha20-Poly1305), stored as a secret GitHub gist or a file.
@@ -24,3 +26,6 @@ All notable changes are listed here. The format follows
 - Lifetime, byte-exact vault of Claude Code and Codex conversations; incremental, parallel,
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
+
+[Unreleased]: https://github.com/latentloop07/akashic/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/latentloop07/akashic/releases/tag/v0.1.0

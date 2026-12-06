@@ -2,7 +2,7 @@
 # Install akashic and wire it up in one step.
 #
 #   ./install.sh            from a checkout
-#   sh -c "$(curl -fsSL <raw url of this file>)"   (once the repository is public)
+#   curl -fsSL https://raw.githubusercontent.com/latentloop07/akashic/main/install.sh | sh
 #
 # 1. Installs a prebuilt binary from the latest GitHub release when one exists for this
 #    platform; otherwise builds from source with cargo.
@@ -78,7 +78,7 @@ fi
 
 # 2. Wire it up. (AKASHIC_SETUP_ARGS passes options through, e.g. "--no-service".)
 # shellcheck disable=SC2086
-"$installed" setup ${AKASHIC_SETUP_ARGS:-}
+"$installed" setup ${AKASHIC_SETUP_ARGS:-} </dev/null
 
 case ":$PATH:" in
   *":$(dirname "$installed"):"*) ;;
