@@ -36,7 +36,7 @@ jobs:
           asset=akashic-${{ matrix.target }}.tar.gz
           tar -czf "$asset" -C "$dir" akashic
           if command -v sha256sum >/dev/null; then sha256sum "$asset" > "$asset.sha256"; else shasum -a 256 "$asset" > "$asset.sha256"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: akashic-${{ matrix.target }}
           path: akashic-${{ matrix.target }}.tar.gz*
