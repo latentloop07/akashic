@@ -217,6 +217,8 @@ enum Command {
     },
     /// Check that everything akashic relies on is in place, and how to fix what is not.
     Doctor,
+    /// Update akashic to the latest release (same as re-running the installer).
+    Update,
     /// Entry points for agent hooks (used by the plugins `setup` installs).
     #[command(hide = true)]
     Hook {
@@ -398,6 +400,17 @@ fn run() -> Result<()> {
             if !uninstall && !dry_run {
                 ui::note("Check everything any time with: akashic doctor");
                 eprintln!();
+            }
+        }
+        Command::Update => {
+            let url = format!("{}install", akashic::share::transport::DEFAULT_LINK_BASE);
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("curl -fsSL '{url}' | sh"))
+                .status()
+                .map_err(|e| anyhow::anyhow!("running the installer: {e}"))?;
+            if !status.success() {
+                anyhow::bail!("the update did not finish (installer: {url})");
             }
         }
         Command::Doctor => {

@@ -321,9 +321,14 @@ pub fn share(cfg: &Config, a: ShareArgs) -> Result<()> {
         println!("{}", code.to_share_link());
         return Ok(());
     }
-    ui::ok("Shared. Send this; they paste it into a terminal and continue from here:");
+    let command = code.open_command();
+    ui::ok(if copy_to_clipboard(&command) {
+        "Shared, and copied to your clipboard. Send it; they paste it into a terminal:"
+    } else {
+        "Shared. Send this; they paste it into a terminal and continue from here:"
+    });
     eprintln!();
-    println!("    {}", ui::bold(&code.open_command()));
+    println!("    {}", ui::bold(&command));
     eprintln!();
     ui::note(
         "Any Mac or Linux terminal: installs akashic if needed, then asks Claude Code or Codex.",
@@ -408,9 +413,15 @@ fn share_from_hook(cfg: &Config, session: Option<&str>, no_code: bool) -> Result
         ));
     }
     let code = publish(cfg, &p)?;
+    let command = code.open_command();
+    let copied = if copy_to_clipboard(&command) {
+        " Copied to your clipboard."
+    } else {
+        ""
+    };
     Ok(format!(
-        "✓ Shared “{title}” up to this message. Send this:\n\n  {}\n\nThey paste it into any terminal (Mac or Linux). It installs akashic if needed, asks Claude Code or Codex, and continues from here.\nOr as a link: {}\n\n{} · revoke: akashic unshare {}",
-        code.open_command(),
+        "✓ Shared “{title}” up to this message.{copied} Send this:\n\n  {}\n\nThey paste it into any terminal (Mac or Linux). It installs akashic if needed, asks Claude Code or Codex, and continues from here.\nOr as a link: {}\n\n{} · revoke: akashic unshare {}",
+        command,
         code.to_share_link(),
         details.join(" · "),
         code.gist_id
@@ -435,6 +446,43 @@ fn on_path(cmd: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
+
+/// Puts `text` on the system clipboard (pbcopy, wl-copy, xclip or xsel). False when none
+/// worked, or when AKASHIC_NO_CLIPBOARD is set.
+fn copy_to_clipboard(text: &str) -> bool {
+    use std::process::Stdio;
+    if std::env::var_os("AKASHIC_NO_CLIPBOARD").is_some() {
+        return false;
+    }
+    let tools: [(&str, &[&str]); 4] = [
+        ("pbcopy", &[]),
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    tools
+        .iter()
+        .filter(|(cmd, _)| on_path(cmd))
+        .any(|(cmd, args)| {
+            let Ok(mut child) = std::process::Command::new(cmd)
+                .args(*args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                return false;
+            };
+            let wrote = child
+                .stdin
+                .take()
+                .is_some_and(|mut w| w.write_all(text.as_bytes()).is_ok());
+            wrote && child.wait().is_ok_and(|s| s.success())
+        })
+}
+
+const CLAUDE_INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+const CODEX_INSTALL: &str = "npm install -g @openai/codex";
 
 fn choose_target(source: &str) -> Result<Target> {
     if !interactive() {
@@ -464,8 +512,22 @@ fn choose_target(source: &str) -> Result<Target> {
         "Read it",
         ui::dim("in this terminal, nothing written")
     );
+    // Default to the original harness when it is here, else the other one, else reading.
+    let (has_claude, has_codex) = (on_path("claude"), on_path("codex"));
+    let default = match (source, has_claude, has_codex) {
+        ("codex", _, true) | (_, false, true) => "2",
+        (_, true, _) => "1",
+        _ => "3",
+    };
+    if !has_claude && !has_codex {
+        eprintln!();
+        ui::note(
+            "Neither is installed here yet. Read it now, or install one and open the link again:",
+        );
+        ui::note(&format!("  Claude Code  {CLAUDE_INSTALL}"));
+        ui::note(&format!("  Codex        {CODEX_INSTALL}"));
+    }
     eprintln!();
-    let default = if source == "codex" { "2" } else { "1" };
     loop {
         let a = ask(&format!("Choose {}: ", ui::dim(&format!("[{default}]"))))?;
         match if a.is_empty() { default } else { a.as_str() } {
@@ -494,7 +556,9 @@ fn load(cfg: &Config, a: &OpenArgs) -> Result<(Bundle, bool)> {
         return Ok((result?, true));
     }
     if ShareCode::looks_like(&a.what) {
-        bail!("this is not a valid akashic link (it may have been cut off when copied)");
+        bail!(
+            "this share code is incomplete or mistyped; it was probably cut off when copied. Copy the whole line again"
+        );
     }
     let path = Path::new(&a.what);
     if path.is_file() {
@@ -628,10 +692,19 @@ pub fn open(cfg: &Config, a: OpenArgs) -> Result<()> {
     eprintln!();
     if a.no_launch || !interactive() || !on_path(&opened.launch[0]) {
         if !on_path(&opened.launch[0]) {
+            let install = if target.as_str() == "codex" {
+                CODEX_INSTALL
+            } else {
+                CLAUDE_INSTALL
+            };
             ui::warn(&format!(
-                "{} is not installed here. Once it is, run:",
+                "{} is not installed here. Install it with:",
                 harness_name(target.as_str())
             ));
+            eprintln!();
+            eprintln!("    {install}");
+            eprintln!();
+            eprintln!("  then continue with:");
         } else {
             eprintln!("  Resume it with:");
         }

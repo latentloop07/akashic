@@ -17,12 +17,13 @@ REPO="${AKASHIC_REPO:-luna-prompts/akashic}"
 share="${1:-}"
 
 say() { printf '  %s\n' "$*" >&2; }
+# Opening a share: stay quiet unless something needs saying; akashic draws the screen.
 die() { printf '  error: %s\n' "$*" >&2; exit 1; }
 
 # "1.2.3" -> comparable number (each part < 1000).
 vnum() { echo "$1" | awk -F. '{ printf "%d", ($1 * 1000000) + ($2 * 1000) + $3 }'; }
 
-printf '\n  ◆ akashic\n\n' >&2
+[ -z "$share" ] && printf '\n  ◆ akashic\n\n' >&2
 
 # ------------------------------------------------------------ what is here, what is current
 current=""
@@ -51,7 +52,7 @@ fi
 need=1
 if [ -n "$have" ] && { [ -z "$latest" ] || [ "$(vnum "$have")" -ge "$(vnum "$latest")" ]; }; then
   need=""
-  say "akashic $have is up to date"
+  [ -z "$share" ] && say "akashic $have is up to date"
 fi
 [ -n "${AKASHIC_FROM_SOURCE:-}" ] && need=1
 
@@ -67,6 +68,9 @@ if [ -n "$need" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   installed=""
+  if [ -n "$share" ]; then
+    if [ -n "$have" ]; then say "◦ updating akashic $have → ${latest:-latest}…"; else say "◦ installing akashic ${latest:-}…"; fi
+  fi
 
   # Prebuilt release binary.
   if [ -n "$target" ] && [ -z "${AKASHIC_FROM_SOURCE:-}" ] && command -v curl >/dev/null 2>&1; then
@@ -111,7 +115,9 @@ if [ -n "$need" ]; then
   fi
 
   now=$("$installed" --version 2>/dev/null | awk '{print $2}')
-  if [ -n "$have" ]; then say "updated akashic $have → $now"; else say "installed akashic $now"; fi
+  if [ -z "$share" ]; then
+    if [ -n "$have" ]; then say "updated akashic $have → $now"; else say "installed akashic $now"; fi
+  fi
 
   # Wire it up. With a share to open, skip archiving existing history first: the background
   # service does that right after. (AKASHIC_SETUP_ARGS passes options, e.g. "--no-service".)
@@ -120,12 +126,28 @@ if [ -n "$need" ]; then
     </dev/null >/dev/null 2>&1; then
     quick="--quick"
   fi
-  # shellcheck disable=SC2086
-  "$installed" setup $quick ${AKASHIC_SETUP_ARGS:-} </dev/null >&2 || say "setup did not finish; run: akashic setup"
+  if [ -n "$share" ]; then
+    # One line instead of setup's full report; show the report only if setup fails.
+    # shellcheck disable=SC2086
+    if log=$("$installed" setup $quick ${AKASHIC_SETUP_ARGS:-} </dev/null 2>&1); then
+      if [ -n "$have" ]; then say "✓ akashic updated to $now"; else say "✓ akashic $now installed and set up"; fi
+    else
+      printf '%s\n' "$log" >&2
+      say "setup did not finish; run: akashic setup"
+    fi
+  else
+    # shellcheck disable=SC2086
+    "$installed" setup $quick ${AKASHIC_SETUP_ARGS:-} </dev/null >&2 || say "setup did not finish; run: akashic setup"
+  fi
 
   case ":$PATH:" in
     *":$(dirname "$installed"):"*) ;;
-    *) say "add $(dirname "$installed") to your PATH (e.g. in ~/.zshrc) so \`akashic\` is found" ;;
+    *)
+      case "${SHELL:-}" in
+        */zsh) ;;  # setup's zsh integration adds it for new terminals
+        *) say "add $(dirname "$installed") to your PATH so \`akashic\` is found in new terminals" ;;
+      esac
+      ;;
   esac
 fi
 

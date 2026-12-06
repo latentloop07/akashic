@@ -6,6 +6,24 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-06
+
+### Added
+- The share command is copied to the clipboard automatically (`pbcopy`, `wl-copy`, `xclip` or
+  `xsel`; `AKASHIC_NO_CLIPBOARD=1` turns it off).
+- `akashic update` installs the latest release.
+- `/install`: an install-only address, `curl -fsSL https://luna-prompts.github.io/akashic/install | sh`.
+
+### Changed
+- Opening a share from the one-line command is quiet: one status line while installing, nothing
+  extra when akashic is already current.
+- The harness menu defaults to one that is installed; when neither Claude Code nor Codex is, it
+  defaults to reading and shows how to install each.
+- Choosing a harness that isn't installed shows its install command.
+- New terminals find `akashic` even when it was installed outside PATH (zsh integration).
+- A bare share token is accepted (`akashic open <token>`), and a cut-off code or link gets a clear
+  "copy the whole line again" message.
+
 ## [0.1.4] - 2026-12-06
 
 ### Changed
@@ -63,7 +81,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/luna-prompts/akashic/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/luna-prompts/akashic/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/luna-prompts/akashic/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/luna-prompts/akashic/compare/v0.1.1...v0.1.2

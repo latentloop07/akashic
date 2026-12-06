@@ -335,7 +335,16 @@ pub fn uninstall_claude_plugin() -> Result<String> {
 const RC_MARKER: &str = "# akashic: open pasted akashic:// links";
 
 /// zsh line-editor hook: when the line is just an akashic link, run `akashic open '<link>'`.
-pub fn zsh_snippet(bin: &str) -> String {
+/// `path_dir`: a directory to put on PATH so `akashic` is found in new terminals.
+pub fn zsh_snippet(bin: &str, path_dir: Option<&str>) -> String {
+    let path_line = path_dir
+        .map(|d| {
+            let q = shell_quote(d);
+            format!(
+                "# Make `akashic` available in new terminals.\n[[ \":$PATH:\" == *\":\"{q}\":\"* ]] || export PATH={q}\":$PATH\"\n"
+            )
+        })
+        .unwrap_or_default();
     // Web links: the landing page's address, when it is plain enough to embed in a pattern.
     let web: String = crate::share::transport::link_base()
         .into_iter()
@@ -353,7 +362,7 @@ pub fn zsh_snippet(bin: &str) -> String {
         .collect();
     format!(
         r#"{RC_MARKER}
-_akashic_accept_line() {{
+{path_line}_akashic_accept_line() {{
   local line="$BUFFER"
   line="${{line#"${{line%%[![:space:]]*}}"}}"
   line="${{line%"${{line##*[![:space:]]}}"}}"
@@ -395,6 +404,8 @@ pub fn install_shell(dry_run: bool) -> Result<String> {
     } else {
         shell_quote(&me.to_string_lossy())
     };
+    let me_dir = me.parent().map(|d| d.to_string_lossy().to_string());
+    let path_dir = if on_path { None } else { me_dir.as_deref() };
     let line = format!(
         "{RC_MARKER}\n[ -f {p} ] && source {p}\n",
         p = shell_quote(&snippet_path.to_string_lossy())
@@ -407,7 +418,7 @@ pub fn install_shell(dry_run: bool) -> Result<String> {
         ));
     }
     std::fs::create_dir_all(snippet_path.parent().unwrap_or(std::path::Path::new(".")))?;
-    std::fs::write(&snippet_path, zsh_snippet(&bin))?;
+    std::fs::write(&snippet_path, zsh_snippet(&bin, path_dir))?;
     let current = std::fs::read_to_string(&rc).unwrap_or_default();
     if !current.contains(RC_MARKER) {
         let mut text = current;

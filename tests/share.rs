@@ -652,7 +652,7 @@ fn bare_link_means_open() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not a valid akashic link"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("incomplete or mistyped"));
 }
 
 /// Keys are base64url and may begin with `-`; the printed `--key=<key>` form must always parse.

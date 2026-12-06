@@ -43,7 +43,7 @@ byte-exact copy of every conversation, searchable in milliseconds.
 curl -fsSL https://luna-prompts.github.io/akashic/install | sh
 ```
 
-Run the same command any time to update. The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
+Update any time with `akashic update`. The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
 and ARM) and otherwise builds from source with Cargo. It then runs `akashic setup`, which:
 
 - adds `/akashic:share` to Claude Code (a plugin),
@@ -77,7 +77,7 @@ in (`gh auth login`); opening a link needs nothing extra.
 | Codex | `!akashic share` |
 | Any terminal | `akashic share` |
 
-You get one command to send:
+You get one command to send, already copied to your clipboard:
 
 ```sh
 curl -fsSL https://luna-prompts.github.io/akashic/open | sh -s 5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe

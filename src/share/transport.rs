@@ -131,6 +131,10 @@ impl ShareCode {
             }
             return Self::parse(&format!("akashic://{frag}"));
         }
+        // A bare compact token, as the one-line command passes it.
+        if is_bare_token(t) {
+            return Self::parse(&format!("akashic://{t}"));
+        }
         let (gist_id, key) = if let Some(rest) = t.strip_prefix("akashic://") {
             let rest = rest.trim_end_matches('/');
             if let Some((path, key)) = rest.split_once('#') {
@@ -167,8 +171,26 @@ impl ShareCode {
         let t = strip_wrapping(text);
         t.starts_with("akashic://")
             || t.starts_with("ak1.")
+            || is_bare_token(t)
             || (t.starts_with("https://") && Self::parse(t).is_some())
+            || known_page(t)
     }
+}
+
+/// Looks like a compact token (possibly damaged): base58, roughly the right length.
+fn is_bare_token(t: &str) -> bool {
+    (30..=60).contains(&t.len())
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() && !matches!(b, b'0' | b'O' | b'I' | b'l'))
+}
+
+/// A link to one of akashic's landing pages, even if its token is damaged.
+fn known_page(t: &str) -> bool {
+    link_base()
+        .into_iter()
+        .chain([DEFAULT_LINK_BASE.to_string()])
+        .chain(LEGACY_LINK_BASES.iter().map(|b| b.to_string()))
+        .any(|b| t.starts_with(&b) && t.len() > b.len())
 }
 
 fn gh_available() -> bool {
@@ -397,6 +419,19 @@ mod tests {
         assert_eq!(ShareCode::parse(&legacy_web), Some(odd.clone()));
         assert!(!ShareCode::looks_like("https://example.org/page#section"));
         assert!(ShareCode::parse("https://example.org/").is_none());
+        // Bare tokens (as the one-line command passes them) parse; damaged ones are recognized.
+        let bare = &l["akashic://".len()..];
+        assert_eq!(ShareCode::parse(bare), Some(c.clone()));
+        assert!(ShareCode::parse(&bare[..bare.len() - 3]).is_none());
+        assert!(ShareCode::looks_like(&bare[..bare.len() - 3]));
+        assert!(ShareCode::looks_like(&format!(
+            "{DEFAULT_LINK_BASE}#{}",
+            &bare[..10]
+        )));
+        assert!(!ShareCode::looks_like("498068ab"));
+        assert!(!ShareCode::looks_like(
+            "498068ab-95de-4af8-8c6c-cca72149deb7"
+        ));
         // A corrupted compact link is rejected, never mis-parsed.
         let mut bad = l.clone();
         bad.pop();
