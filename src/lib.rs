@@ -7,7 +7,10 @@
 pub mod config;
 pub mod model;
 pub mod service;
+pub mod setup;
+pub mod share;
 pub mod sources;
 pub mod store;
 pub mod sync;
+pub mod util;
 pub mod vault;

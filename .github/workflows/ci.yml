@@ -49,3 +49,20 @@ jobs:
             --codex-home tests/fixtures/codex sync
           ./target/release/akashic --home "$home/al" --claude-home tests/fixtures/claude \
             --codex-home tests/fixtures/codex search "circuit breaker" | grep -q codex:
+      - name: Share to a file, open in each harness (synthetic data)
+        shell: bash
+        run: |
+          set -euo pipefail
+          home="$RUNNER_TEMP/e2e"
+          ak() { ./target/release/akashic --home "$home/al" --claude-home tests/fixtures/claude --codex-home tests/fixtures/codex "$@"; }
+          out=$(ak share 22222222 --file "$home/s.akashic" --yes)
+          key=$(echo "$out" | grep -o -- '--key [A-Za-z0-9_-]*' | cut -d' ' -f2)
+          ak open "$home/s.akashic" --key "$key" --in view | grep -q "circuit breaker"
+          op() { ./target/release/akashic --home "$home/op" --claude-home "$home/op-claude" --codex-home "$home/op-codex" "$@"; }
+          op open "$home/s.akashic" --key "$key" --in claude --dir "$home/run" --no-launch --yes
+          op open "$home/s.akashic" --key "$key" --in codex --dir "$home/run" --no-launch --yes
+          ls "$home"/op-claude/projects/*/*.jsonl "$home"/op-codex/sessions/*/*/*/rollout-*.jsonl
+          # A wrong key must fail.
+          if op open "$home/s.akashic" --key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --in view; then
+            echo "a wrong key was accepted"; exit 1
+          fi

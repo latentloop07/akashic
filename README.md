@@ -8,7 +8,8 @@ deletes, then indexes the conversations so you can list, read, search and export
 you want.
 
 Supported today: **Claude Code** (sessions and subagents) and **Codex CLI** (rollouts, including
-compressed and archived ones).
+compressed and archived ones). Any session can be **shared with one code** and opened in either
+harness, on any machine.
 
 ## Quick start
 
@@ -33,6 +34,73 @@ first.
 Paths can be overridden with `--home`, `--claude-home` and `--codex-home`, or `AKASHIC_HOME`,
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. `--compress-after-days N` (default 7, 0 = never) controls vault
 compression.
+
+## Share a session: one link, any harness, any machine
+
+```sh
+akashic setup        # once: adds /akashic:share to Claude Code, makes akashic:// links clickable
+```
+
+**Sharing, from inside the agent:**
+
+| In | Type | What happens |
+|---|---|---|
+| Claude Code | `/akashic:share` | A prompt hook shares the session up to this point and shows the link right in the chat. No model turn, no tokens, about a second. (`/share` itself is Claude Code's built-in bug-report command, so the plugin's command is namespaced.) |
+| Codex | `!akashic share` | Codex runs it as a shell command with no model turn. akashic reads the current thread from `CODEX_THREAD_ID`. (Codex does not allow custom slash commands.) |
+| Any terminal | `akashic share [session]` | Shows a preview and asks before uploading. |
+
+**Opening, as anyone with akashic:** paste the link into a terminal, or click it.
+
+```sh
+akashic akashic://open/g/<id>#<key>     # asks: Claude Code, Codex, or just read it
+```
+
+The conversation resumes from where `/akashic:share` was typed, in the harness the opener picks, with
+the code checked out beside their own.
+
+```sh
+akashic open <link> --in codex          # pick the harness directly; --in view to read it here
+akashic open 498068ab --in codex        # your own session, on this machine, in the other harness
+akashic share --file chat.akashic       # no upload: an encrypted file plus a key to send separately
+akashic unshare <link>                  # revoke: the link stops working
+akashic setup --uninstall               # remove the plugin and link handler
+```
+
+`share` reads the session from the vault, so it works even after the agent deleted its own copy. It
+shows exactly what will leave the machine and asks before uploading. `open` writes a native session
+for the chosen harness, puts the code in place, and starts the agent (`--no-launch` prints the
+command instead).
+
+**What travels**
+
+| | |
+|---|---|
+| Conversation | The full active branch, with subagents, compaction and saved large outputs. The same harness gets it natively (Claude thinking keeps its signatures). |
+| Code | HEAD commit, unpushed commits (as a git bundle), uncommitted changes (binary-safe patch) and new files. The opener gets a fresh clone, or a new worktree beside their existing clone, on a new `akashic/<tag>` branch. Their own checkout is never touched. |
+| Permissions | Allow/deny rules and the permission mode, applied only with `--apply-permissions` after review. Bypass modes are never carried over. |
+
+**Crossing harnesses (Claude Code ⇄ Codex)**
+
+| Usual loss | What akashic does |
+|---|---|
+| Thinking dropped | Reasoning can't be replayed natively across vendors because it is signed or encrypted per provider. akashic carries it as marked text the new model can read, shows it as reasoning in Codex's UI, and keeps the original in the share. `--reasoning drop` leaves it out. |
+| Tool calls become text | Mapped onto the target's own tools: Bash ⇄ `exec_command`, Edit/Write ⇄ `apply_patch`, Read/Grep/Glob → shell equivalents. Only tools with no counterpart (web fetch, MCP) become text, together with their results. Every call is paired with a result, as both APIs require. |
+| Long outputs cut off | Output over `--max-inline` (24 KB by default) keeps its head and tail inline, and the whole output is saved to a file whose path is in the transcript, so the agent can read all of it. Claude's own saved outputs move with the session. |
+| Permissions lost | Claude `Bash(cmd:*)` rules become Codex `prefix_rule`s and back. acceptEdits/plan map to workspace-write/read-only sandboxes. All of it requires opt-in. |
+| Code not included | See "What travels". |
+| Compaction | Carried natively: Claude `compact_boundary` ⇄ Codex `compacted`. The new agent continues from the summary, and the history before it stays visible. |
+
+**Security.** Each share is encrypted with XChaCha20-Poly1305 under a fresh 256-bit key. The key exists
+only in the code, so the storage (a secret GitHub gist made with your `gh` login, or a file you send)
+cannot read the share. Before packing, akashic:
+- removes Claude Code bookkeeping that is not conversation: account and organization ids, raw API
+  requests, cost and credential records, and file-history backups;
+- scrubs secrets: cloud, GitHub, Anthropic, OpenAI and Slack tokens, private keys, JWTs, URL
+  passwords, `password=` style assignments, secret-looking environment variable values, and your git
+  email;
+- leaves out `.env`, keys, credential files and `.claude/settings.local.json`.
+
+Scrubbing is a safety net, not a guarantee. Read the preview before you confirm.
 
 ## Guarantees
 
@@ -133,8 +201,8 @@ messages are empty in the source and in the index.
 ## Privacy
 
 Transcripts contain whatever the agent read: source code, command output, sometimes secrets. The vault
-is created with `0700` permissions and nothing leaves your machine. Redaction and encrypted sync are
-the next milestones.
+is created with `0700` permissions and nothing leaves your machine unless you run `akashic share`.
+That command scrubs secrets, encrypts the share end to end, and asks before uploading.
 
 ## Development
 
@@ -162,7 +230,10 @@ Adding a source means one module in `src/sources/` with `discover()`, a `LinePar
 - [x] Claude Code and Codex capture, vault, index, search, export
 - [x] Incremental, parallel, crash-safe sync; compressed vault and index
 - [x] Background service (launchd / systemd)
-- [ ] On-device redaction of secrets and PII (including tool arguments and outputs)
+- [x] Share by code: end-to-end encrypted, opens in Claude Code or Codex, code and permissions included
+- [x] Cross-harness conversion with native tool mapping, reasoning, long-output and compaction handling
+- [x] Secret scrubbing before anything leaves the machine
+- [ ] Short codes via a small relay; expiring shares; live read-only viewing
 - [ ] Encrypted sync to a folder, S3/MinIO or a self-hosted server; merge across machines
 - [ ] Cursor, Gemini CLI, Copilot CLI, OpenCode adapters
 - [ ] Git links: sessions to the commits they produced

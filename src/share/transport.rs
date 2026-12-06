@@ -1,0 +1,253 @@
+//! Where encrypted shares are stored, and the share code that points at them.
+//!
+//! Share link: `akashic://open/g/<gist>#<key>` (compact form: `ak1.g.<gist>.<key>`)
+//! - `g` = a secret GitHub gist (created with the sharer's `gh` login; anyone with the code can
+//!   download it, nobody without the key can read it).
+//!
+//! The key is base64url, which never contains `.`, so the code splits unambiguously.
+
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::Value;
+
+use super::crypto::ShareKey;
+
+/// Gist files are kept well under GitHub's per-file display/API limits.
+const CHUNK: usize = 4 << 20;
+const MAX_DOWNLOAD: u64 = 512 << 20;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareCode {
+    pub gist_id: String,
+    pub key: ShareKey,
+}
+
+impl ShareCode {
+    /// The link people paste or click: `akashic://open/g/<gist>#<key>`. The key sits in the
+    /// fragment, which no web service ever receives.
+    pub fn to_link(&self) -> String {
+        format!("akashic://open/g/{}#{}", self.gist_id, self.key.to_text())
+    }
+
+    /// Compact form, also accepted by `open`.
+    pub fn to_text(&self) -> String {
+        format!("ak1.g.{}.{}", self.gist_id, self.key.to_text())
+    }
+
+    /// Accepts the link, the compact code, or either wrapped in quotes/angle brackets as chat
+    /// apps paste them.
+    pub fn parse(text: &str) -> Option<Self> {
+        let t = text
+            .trim()
+            .trim_matches(|c| matches!(c, '<' | '>' | '"' | '\'' | '`'))
+            .trim();
+        let (gist_id, key) = if let Some(rest) = t.strip_prefix("akashic://") {
+            let (path, key) = rest.split_once('#')?;
+            let gist = path.trim_end_matches('/').strip_prefix("open/g/")?;
+            (gist.to_string(), key)
+        } else {
+            let mut parts = t.split('.');
+            if parts.next()? != "ak1" || parts.next()? != "g" {
+                return None;
+            }
+            let gist = parts.next()?.to_string();
+            let key = parts.next()?;
+            if parts.next().is_some() {
+                return None;
+            }
+            (gist, key)
+        };
+        if gist_id.is_empty() || !gist_id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
+        let key = ShareKey::from_text(key).ok()?;
+        Some(Self { gist_id, key })
+    }
+
+    /// True if `text` looks like a share (so `akashic <link>` can mean `akashic open <link>`).
+    pub fn looks_like(text: &str) -> bool {
+        let t = text
+            .trim()
+            .trim_matches(|c| matches!(c, '<' | '>' | '"' | '\'' | '`'));
+        t.starts_with("akashic://") || t.starts_with("ak1.")
+    }
+}
+
+fn gh_available() -> bool {
+    Command::new("gh")
+        .args(["auth", "status"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Upload an encrypted envelope as a secret gist. Returns the gist id.
+pub fn upload(envelope: &[u8], description: &str) -> Result<String> {
+    if !gh_available() {
+        bail!(
+            "sharing by code uses a secret GitHub gist and needs the GitHub CLI signed in \
+             (`gh auth login`). Or share a file instead: akashic share --file chat.akashic"
+        );
+    }
+    let dir = tempfile_dir()?;
+    let mut paths = Vec::new();
+    for (name, text) in to_parts(envelope) {
+        let p = dir.join(name);
+        std::fs::write(&p, text)?;
+        paths.push(p);
+    }
+    let out = Command::new("gh")
+        .args(["gist", "create", "--desc", description])
+        .args(&paths)
+        .output()
+        .context("running gh gist create")?;
+    let _ = std::fs::remove_dir_all(&dir);
+    if !out.status.success() {
+        bail!(
+            "gh gist create failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let url = String::from_utf8_lossy(&out.stdout);
+    let id = url
+        .lines()
+        .rev()
+        .find_map(|l| l.trim().rsplit('/').next().filter(|s| !s.is_empty()))
+        .map(str::to_string)
+        .context("could not read the gist id from gh's output")?;
+    Ok(id)
+}
+
+fn get(url: &str) -> Result<Vec<u8>> {
+    let mut resp = ureq::get(url)
+        .header("User-Agent", concat!("akashic/", env!("CARGO_PKG_VERSION")))
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(404) => {
+                anyhow::anyhow!("share not found: it may have been revoked or the code is wrong")
+            }
+            ureq::Error::StatusCode(403) => anyhow::anyhow!(
+                "GitHub refused the request (rate limit?). Try again later, or sign in with `gh auth login`"
+            ),
+            other => anyhow::anyhow!("download failed: {other}"),
+        })?;
+    Ok(resp
+        .body_mut()
+        .with_config()
+        .limit(MAX_DOWNLOAD)
+        .read_to_vec()?)
+}
+
+/// GitHub API base; overridable so tests can serve gists locally.
+fn api_base() -> String {
+    std::env::var("AKASHIC_GITHUB_API")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://api.github.com".to_string())
+}
+
+/// Split an envelope into gist file contents (name, text), as `upload` stores it.
+pub fn to_parts(envelope: &[u8]) -> Vec<(String, String)> {
+    let text = STANDARD.encode(envelope);
+    text.as_bytes()
+        .chunks(CHUNK)
+        .enumerate()
+        .map(|(i, c)| {
+            (
+                format!("akashic-share.part{i:03}"),
+                String::from_utf8_lossy(c).to_string(),
+            )
+        })
+        .collect()
+}
+
+/// Download a share's envelope from its gist.
+pub fn download(gist_id: &str) -> Result<Vec<u8>> {
+    let meta: Value = serde_json::from_slice(&get(&format!(
+        "{}/gists/{gist_id}",
+        api_base().trim_end_matches('/')
+    ))?)
+    .context("unexpected response from GitHub")?;
+    let files = meta
+        .get("files")
+        .and_then(Value::as_object)
+        .context("the gist has no files")?;
+    let mut names: Vec<&String> = files
+        .keys()
+        .filter(|n| n.starts_with("akashic-share.part"))
+        .collect();
+    if names.is_empty() {
+        bail!("this gist is not an akashic share");
+    }
+    names.sort();
+    let mut text = String::new();
+    for name in names {
+        let f = &files[name];
+        let truncated = f.get("truncated").and_then(Value::as_bool).unwrap_or(false);
+        match f.get("content").and_then(Value::as_str) {
+            Some(c) if !truncated => text.push_str(c),
+            _ => {
+                let raw = f
+                    .get("raw_url")
+                    .and_then(Value::as_str)
+                    .context("gist file has no raw url")?;
+                if !raw.starts_with("https://gist.githubusercontent.com/") {
+                    bail!("unexpected gist file location");
+                }
+                text.push_str(&String::from_utf8(get(raw)?).context("share is not text")?);
+            }
+        }
+    }
+    STANDARD
+        .decode(text.trim().as_bytes())
+        .context("the share data is damaged")
+}
+
+/// Delete the gist behind a share (only works for the account that created it).
+pub fn revoke(gist_id: &str) -> Result<()> {
+    let out = Command::new("gh")
+        .args(["gist", "delete", gist_id, "--yes"])
+        .output()
+        .context("running gh gist delete")?;
+    if !out.status.success() {
+        bail!(
+            "could not delete the share: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+fn tempfile_dir() -> Result<std::path::PathBuf> {
+    let d = std::env::temp_dir().join(format!("akashic-up-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&d)?;
+    Ok(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_round_trip() {
+        let c = ShareCode {
+            gist_id: "abc123DEF".into(),
+            key: ShareKey::generate(),
+        };
+        let t = c.to_text();
+        assert_eq!(ShareCode::parse(&t), Some(c.clone()));
+        let l = c.to_link();
+        assert!(l.starts_with("akashic://open/g/abc123DEF#"));
+        assert_eq!(ShareCode::parse(&l), Some(c.clone()));
+        assert_eq!(ShareCode::parse(&format!("<{l}>")), Some(c.clone()));
+        assert!(ShareCode::looks_like(&l) && ShareCode::looks_like(&t));
+        assert!(ShareCode::parse("akashic://open/g/../x#k").is_none());
+        assert_eq!(ShareCode::parse(&format!("  {t}\n")), Some(c));
+        assert!(ShareCode::parse("ak1.g.x/../y.key").is_none());
+        assert!(ShareCode::parse("hello").is_none());
+    }
+}

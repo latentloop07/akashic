@@ -4,6 +4,7 @@
 //! - `projects/<cwd-with-dashes>/<session-uuid>.jsonl`                       main transcript
 //! - `projects/<cwd-with-dashes>/<session-uuid>/subagents/agent-<id>.jsonl`  subagent transcript
 //! - `projects/<cwd-with-dashes>/<session-uuid>/subagents/agent-<id>.meta.json`
+//! - `projects/<cwd-with-dashes>/<session-uuid>/tool-results/<id>.txt`                 large tool outputs
 //! - `history.jsonl`                                                          typed-prompt history
 //!
 //! Each transcript line is one entry with `type`, `uuid`, `parentUuid`, `timestamp`, `cwd`,
@@ -31,8 +32,12 @@ pub fn discover(claude_home: &Path) -> Vec<Discovered> {
         let name = entry.file_name().to_string_lossy();
         let kind = if name.ends_with(".meta.json") && in_subagents_dir(path) {
             FileKind::ClaudeMeta
-        } else if name.ends_with(".jsonl") {
+        } else if name.ends_with(".jsonl") && !in_dir(path, "tool-results") {
             FileKind::ClaudeSession
+        } else if in_dir(path, "tool-results") {
+            // Large tool outputs Claude Code saved outside the transcript; the transcript only
+            // keeps a preview and this path.
+            FileKind::RawOnly
         } else {
             continue;
         };
@@ -57,6 +62,12 @@ pub fn discover(claude_home: &Path) -> Vec<Discovered> {
         });
     }
     found
+}
+
+fn in_dir(path: &Path, dir: &str) -> bool {
+    path.parent()
+        .and_then(Path::file_name)
+        .is_some_and(|n| n == dir)
 }
 
 fn in_subagents_dir(path: &Path) -> bool {

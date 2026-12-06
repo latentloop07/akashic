@@ -5,10 +5,16 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+mod share_cmd;
+mod ui;
+
 use akashic::config::Config;
+use akashic::share::Target;
+use akashic::share::convert::ReasoningMode;
 use akashic::sources::SourceFilter;
 use akashic::store::{RANK_CANDIDATES, SearchOrder, Store};
 use akashic::sync::{self, SyncReport};
+use akashic::util::utc_now;
 use akashic::vault::Vault;
 
 /// A lifetime, lossless archive of your Claude Code and Codex conversations.
@@ -130,10 +136,108 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Share a session as an encrypted code that opens in Claude Code or Codex, on any machine.
+    Share {
+        /// Session id or prefix [default: the newest session started in this directory]
+        id: Option<String>,
+        /// Write an encrypted file instead of uploading; prints the key to open it
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Leave the code (commit, unpushed commits, uncommitted changes) out
+        #[arg(long)]
+        no_code: bool,
+        /// Do not scrub secrets before sharing (not recommended)
+        #[arg(long)]
+        no_redact: bool,
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+        /// Print only the link on stdout (details go to stderr)
+        #[arg(long)]
+        link_only: bool,
+    },
+    /// Open a share code, a share file, or one of your own sessions, in the harness you choose.
+    Open {
+        /// A share code (ak1...), a share file, or a local session id
+        what: String,
+        /// Where to open it [default: ask]
+        #[arg(long = "in", value_enum)]
+        target: Option<Target>,
+        /// Key for an encrypted share file
+        #[arg(long)]
+        key: Option<String>,
+        /// Directory to put the code in (or run in) [default: a matching repo here, else a new clone here]
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Do not restore the shared code; run in --dir or the current directory
+        #[arg(long)]
+        no_code: bool,
+        /// How to carry reasoning into a different harness
+        #[arg(long, value_enum, default_value_t)]
+        reasoning: ReasoningMode,
+        /// Review and apply the sharer's permission rules
+        #[arg(long)]
+        apply_permissions: bool,
+        /// Only write the session; print the command that resumes it
+        #[arg(long)]
+        no_launch: bool,
+        /// With --in view: print everything, untruncated
+        #[arg(long)]
+        full: bool,
+        /// Do not ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+        /// Tool output longer than this (bytes) is kept in a file, with head and tail inline
+        #[arg(long, default_value_t = 24 * 1024)]
+        max_inline: usize,
+    },
+    /// Add /akashic:share to Claude Code and make akashic:// links open in a terminal.
+    Setup {
+        /// Remove what setup added
+        #[arg(long)]
+        uninstall: bool,
+        /// Show what would change
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip the Claude Code plugin
+        #[arg(long)]
+        no_claude: bool,
+        /// Skip the akashic:// link handler
+        #[arg(long)]
+        no_links: bool,
+        /// Skip the zsh integration (paste a link, press Enter)
+        #[arg(long)]
+        no_shell: bool,
+    },
+    /// Entry points for agent hooks (used by the plugins `setup` installs).
+    #[command(hide = true)]
+    Hook {
+        /// `claude-prompt`
+        kind: String,
+    },
+    /// Revoke a share you created, so its code stops working.
+    Unshare {
+        /// The share code, or the id `akashic share` printed
+        code: String,
+    },
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn main() {
+    if let Err(e) = run() {
+        ui::fail(&format!("{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    // `akashic <link>` (a pasted share link) means `akashic open <link>`.
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(first) = args.get(1).and_then(|a| a.to_str())
+        && akashic::share::transport::ShareCode::looks_like(first)
+    {
+        args.insert(1, "open".into());
+    }
+    let cli = Cli::parse_from(args);
     let cfg = Config::resolve(
         cli.home,
         cli.claude_home,
@@ -147,6 +251,110 @@ fn main() -> Result<()> {
     };
 
     match cli.command {
+        Command::Share {
+            id,
+            file,
+            no_code,
+            no_redact,
+            yes,
+            link_only,
+        } => share_cmd::share(
+            &cfg,
+            share_cmd::ShareArgs {
+                id,
+                file,
+                no_code,
+                no_redact,
+                yes,
+                link_only,
+            },
+        )?,
+        Command::Open {
+            what,
+            target,
+            key,
+            dir,
+            no_code,
+            reasoning,
+            apply_permissions,
+            no_launch,
+            full,
+            yes,
+            max_inline,
+        } => share_cmd::open(
+            &cfg,
+            share_cmd::OpenArgs {
+                what,
+                target,
+                key,
+                dir,
+                no_code,
+                reasoning,
+                apply_permissions,
+                no_launch,
+                full,
+                yes,
+                max_inline,
+            },
+        )?,
+        Command::Unshare { code } => share_cmd::unshare(&code)?,
+        Command::Setup {
+            uninstall,
+            dry_run,
+            no_claude,
+            no_links,
+            no_shell,
+        } => {
+            use akashic::setup;
+            let mut steps: Vec<(&str, Result<String>)> = Vec::new();
+            if !no_claude {
+                steps.push((
+                    "Claude Code",
+                    if uninstall {
+                        setup::uninstall_claude_plugin()
+                    } else {
+                        setup::install_claude_plugin(&cfg.home, dry_run)
+                    },
+                ));
+            }
+            if !no_links {
+                steps.push((
+                    "links",
+                    if uninstall {
+                        setup::uninstall_link_handler()
+                    } else {
+                        setup::install_link_handler(dry_run)
+                    },
+                ));
+            }
+            if !no_shell {
+                steps.push((
+                    "shell",
+                    if uninstall {
+                        setup::uninstall_shell()
+                    } else {
+                        setup::install_shell(dry_run)
+                    },
+                ));
+            }
+            let mut failed = false;
+            for (name, r) in steps {
+                match r {
+                    Ok(msg) => println!("✓ {msg}"),
+                    Err(e) => {
+                        failed = true;
+                        println!("✗ {name}: {e:#}")
+                    }
+                }
+            }
+            if failed {
+                std::process::exit(1);
+            }
+        }
+        Command::Hook { kind } => match kind.as_str() {
+            "claude-prompt" => share_cmd::claude_prompt_hook(&cfg)?,
+            other => anyhow::bail!("unknown hook {other}"),
+        },
         Command::Sync {
             source,
             json,
@@ -428,31 +636,6 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Current UTC time as `YYYY-MM-DDTHH:MM:SSZ` (for log lines).
-fn utc_now() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil-from-days (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
 }
 
 fn print_report(r: &SyncReport) {
