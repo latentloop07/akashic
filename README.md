@@ -49,7 +49,7 @@ compression.
 ## Share a session: one link, any harness, any machine
 
 ```sh
-akashic setup        # once: adds /akashic:share to Claude Code, makes akashic:// links clickable
+akashic setup        # once: adds /akashic:share to Claude Code, makes share links open in a terminal
 ```
 
 **Sharing, from inside the agent:**
@@ -58,16 +58,18 @@ akashic setup        # once: adds /akashic:share to Claude Code, makes akashic:/
 |---|---|---|
 | Claude Code | `/akashic:share` | A prompt hook shares the session up to this point and shows the link right in the chat. No model turn, no tokens, about a second. (`/share` itself is Claude Code's built-in bug-report command, so the plugin's command is namespaced.) |
 | Codex | `!akashic share` | Codex runs it as a shell command with no model turn. akashic reads the current thread from `CODEX_THREAD_ID`. (Codex does not allow custom slash commands.) |
+| Any terminal | `akashic share [session]` | Shows a preview and asks before uploading. |
 
 Verified end to end with the real tools (Claude Code 2.1, Codex CLI 0.174): Claude → Claude,
 Claude → Codex, Codex → Claude and Codex → Codex all resume with the conversation, the code and
-the ability to keep working.
-| Any terminal | `akashic share [session]` | Shows a preview and asks before uploading. |
+the ability to keep working. A nightly CI job repeats this against the newest releases of both
+(`scripts/live-compat.sh`, `.github/workflows/live.yml`).
 
-**Opening, as anyone with akashic:** paste the link into a terminal, or click it.
+**Opening, as anyone with akashic:** click the link, or paste it into a terminal and press Enter.
 
 ```sh
-akashic akashic://5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe   # asks: Claude Code, Codex, or read
+akashic https://latentloop07.github.io/akashic-links/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
+# asks: Claude Code, Codex, or read
 ```
 
 The conversation resumes from where `/akashic:share` was typed, in the harness the opener picks, with
@@ -125,8 +127,13 @@ Scrubbing is a safety net, not a guarantee. Read the preview before you confirm.
 - Commit ids, paths, folder names and timestamps from the share are validated before git or the file
   system sees them. Shared text is stripped of terminal control sequences before it is printed.
 
-**Links.** `akashic://<token>` carries the gist id and a 128-bit secret (the 256-bit key is derived
-from it) in one base58 token. Older `akashic://open/g/…#…` links keep working.
+**Links.** A share link is `https://latentloop07.github.io/akashic-links/#<token>`: clickable in
+Slack, mail and docs. The token carries the gist id and a 128-bit secret (the 256-bit key is derived
+from it) in one base58 string. It sits after `#`, which browsers never send to a server, and the
+landing page (`site/`, static, no network requests) only turns it into an "Open in terminal" button
+(`akashic://<token>`) and a copyable command. The terminal accepts every form: the web link,
+`akashic://<token>`, and older `akashic://open/g/…#…` links. `AKASHIC_LINK_BASE` points new links at
+another landing page (empty: plain `akashic://` links).
 
 ## Guarantees
 
@@ -235,6 +242,7 @@ That command scrubs secrets, encrypts the share end to end, and asks before uplo
 ```sh
 cargo test     # unit + end-to-end tests over synthetic fixtures (no real transcripts)
 cargo clippy --all-targets
+scripts/live-compat.sh   # real Claude Code + Codex, all four directions (~30 s, uses your logins)
 ```
 
 The end-to-end tests cover: both formats parsed into the schema, no-op re-sync, history surviving
@@ -259,7 +267,9 @@ Adding a source means one module in `src/sources/` with `discover()`, a `LinePar
 - [x] Share by code: end-to-end encrypted, opens in Claude Code or Codex, code and permissions included
 - [x] Cross-harness conversion with native tool mapping, reasoning, long-output and compaction handling
 - [x] Secret scrubbing before anything leaves the machine
-- [ ] Short codes via a small relay; expiring shares; live read-only viewing
+- [x] Clickable https share links (static landing page; the key never reaches a server)
+- [x] Nightly live compatibility check against the newest Claude Code and Codex
+- [ ] Expiring shares; live read-only viewing
 - [ ] Encrypted sync to a folder, S3/MinIO or a self-hosted server; merge across machines
 - [ ] Cursor, Gemini CLI, Copilot CLI, OpenCode adapters
 - [ ] Git links: sessions to the commits they produced

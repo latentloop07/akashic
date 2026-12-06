@@ -318,14 +318,16 @@ pub fn share(cfg: &Config, a: ShareArgs) -> Result<()> {
     }
     let code = publish(cfg, &p)?;
     if a.link_only {
-        println!("{}", code.to_link());
+        println!("{}", code.to_share_link());
         return Ok(());
     }
     ui::ok("Shared. Anyone with this link can continue the conversation:");
     eprintln!();
-    println!("    {}", ui::link(&code.to_link()));
+    println!("    {}", ui::link(&code.to_share_link()));
     eprintln!();
-    ui::note("They paste it into a terminal and press Enter, then pick Claude Code or Codex.");
+    ui::note(
+        "They click it, or paste it into a terminal and press Enter, then pick Claude Code or Codex.",
+    );
     ui::note(&format!("Revoke anytime: akashic unshare {}", code.gist_id));
     eprintln!();
     Ok(())
@@ -402,8 +404,8 @@ fn share_from_hook(cfg: &Config, session: Option<&str>, no_code: bool) -> Result
     }
     let code = publish(cfg, &p)?;
     Ok(format!(
-        "✓ Shared “{title}” up to this message\n\n  {}\n\nPaste it into any terminal with akashic and press Enter, then pick Claude Code or Codex. It continues from here.\n{} · revoke: akashic unshare {}",
-        code.to_link(),
+        "✓ Shared “{title}” up to this message\n\n  {}\n\nOpen the link, or paste it into any terminal with akashic and press Enter, then pick Claude Code or Codex. It continues from here.\n{} · revoke: akashic unshare {}",
+        code.to_share_link(),
         details.join(" · "),
         code.gist_id
     ))

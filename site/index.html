@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>akashic · shared conversation</title>
+<meta name="description" content="Continue a shared Claude Code or Codex conversation on your machine.">
+<meta property="og:title" content="A shared AI coding session">
+<meta property="og:description" content="Continue this Claude Code / Codex conversation in your own terminal, in the harness you choose. End-to-end encrypted.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 15 8 8 15 1 8Z' fill='%23af87ff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="brand"><span class="mark">◆</span> akashic</header>
+
+  <section id="share" hidden>
+    <p class="eyebrow">Shared conversation</p>
+    <h1>Pick up where they left off.</h1>
+    <p class="lede">Someone shared an AI coding session with you. Open it in your terminal and continue in <strong>Claude Code</strong> or <strong>Codex</strong>, with the conversation, tool calls and code exactly where they were.</p>
+
+    <a id="open" class="button" href="#">Open in terminal</a>
+    <p id="nothing" class="hint" hidden>Nothing happened? akashic isn't installed on this machine yet; see below.</p>
+
+    <div class="step">
+      <span class="num">or</span>
+      <div class="body">
+        <p>Paste this into a terminal:</p>
+        <div class="cmd"><code id="command"></code><button class="copy" data-copy="command">Copy</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="invalid" hidden>
+    <p class="eyebrow">Share link</p>
+    <h1>This link looks incomplete.</h1>
+    <p class="lede">The part after <code>#</code> is missing or damaged. It often gets cut off when a link wraps; ask for it again, or copy the whole line.</p>
+  </section>
+
+  <section id="home" hidden>
+    <p class="eyebrow">akashic</p>
+    <h1>Share an AI coding session with a link.</h1>
+    <p class="lede">Type <code>/akashic:share</code> in Claude Code, or <code>!akashic share</code> in Codex, and get a link. Whoever opens it continues the same conversation in Claude Code or Codex, on their machine, with the code at the same commit.</p>
+  </section>
+
+  <section class="install">
+    <h2>Install akashic <span class="dim">(once)</span></h2>
+    <div class="cmd"><code id="install">git clone https://github.com/latentloop07/akashic &amp;&amp; ./akashic/install.sh</code><button class="copy" data-copy="install">Copy</button></div>
+    <p class="hint">macOS and Linux. Sets up clickable links and the <code>/akashic:share</code> command, then this link opens with one click.</p>
+  </section>
+
+  <ul class="facts">
+    <li><strong>End-to-end encrypted.</strong> The key is the part of the link after <code>#</code>. Browsers never send it to a server, and this page makes no network requests.</li>
+    <li><strong>Any harness.</strong> Claude Code ↔ Codex, both ways: thinking, tool calls, large outputs and permissions carry over.</li>
+    <li><strong>Secrets scrubbed.</strong> Keys and tokens are removed before a share leaves the sender's machine.</li>
+  </ul>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

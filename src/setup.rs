@@ -336,6 +336,15 @@ const RC_MARKER: &str = "# akashic: open pasted akashic:// links";
 
 /// zsh line-editor hook: when the line is just an akashic link, run `akashic open '<link>'`.
 pub fn zsh_snippet(bin: &str) -> String {
+    // Web links: the landing page's address, when it is plain enough to embed in a pattern.
+    let web = crate::share::transport::link_base()
+        .filter(|b| {
+            b.starts_with("https://")
+                && b.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._~/:".contains(c))
+        })
+        .map(|b| format!(r#" || "$line" == "{b}#"*"#))
+        .unwrap_or_default();
     format!(
         r#"{RC_MARKER}
 _akashic_accept_line() {{
@@ -343,7 +352,7 @@ _akashic_accept_line() {{
   line="${{line#"${{line%%[![:space:]]*}}"}}"
   line="${{line%"${{line##*[![:space:]]}}"}}"
   line="${{line#[\'\"<]}}"; line="${{line%[\'\">]}}"
-  if [[ "$line" == akashic://* || "$line" == ak1.g.* ]] && [[ "$line" != *[[:space:]]* ]]; then
+  if [[ "$line" == akashic://* || "$line" == ak1.g.*{web} ]] && [[ "$line" != *[[:space:]]* ]]; then
     BUFFER="{bin} open ${{(q)line}}"
   fi
   zle _akashic_prev_accept_line
@@ -404,7 +413,7 @@ pub fn install_shell(dry_run: bool) -> Result<String> {
         std::fs::write(&rc, text)?;
     }
     Ok(format!(
-        "zsh: paste an akashic:// link and press Enter to open it (new terminals; or run: source {})",
+        "zsh: paste a share link and press Enter to open it (new terminals; or run: source {})",
         rc.display()
     ))
 }

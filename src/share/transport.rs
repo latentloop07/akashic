@@ -1,6 +1,9 @@
 //! Where encrypted shares are stored, and the share code that points at them.
 //!
-//! Share link: `akashic://<base58 of gist id + key seed>` (older long form: `akashic://open/g/<gist>#<key>`)
+//! Share link: `https://<landing page>/#<token>`, where the token is the base58 of `v1 | gist id |
+//! key seed`. The token sits after `#`, which browsers never send to a server, so the landing page
+//! (a static GitHub Pages site) never sees the key. Also accepted: `akashic://<token>`, the older
+//! `akashic://open/g/<gist>#<key>` and `ak1.g.<gist>.<key>`.
 //! - `g` = a secret GitHub gist (created with the sharer's `gh` login; anyone with the code can
 //!   download it, nobody without the key can read it).
 //!
@@ -28,6 +31,18 @@ pub struct ShareCode {
 /// Version byte of the compact link payload.
 const LINK_V1: u8 = 1;
 
+/// Landing page that share links point at (static; it only reads the part after `#`).
+pub const DEFAULT_LINK_BASE: &str = "https://latentloop07.github.io/akashic-links/";
+
+/// The landing page for new links: `AKASHIC_LINK_BASE` if set (empty = `akashic://` links).
+pub fn link_base() -> Option<String> {
+    match std::env::var("AKASHIC_LINK_BASE") {
+        Ok(v) if v.trim().is_empty() => None,
+        Ok(v) => Some(v.trim().to_string()),
+        Err(_) => Some(DEFAULT_LINK_BASE.to_string()),
+    }
+}
+
 fn strip_wrapping(text: &str) -> &str {
     let mut t = text;
     loop {
@@ -49,6 +64,24 @@ impl ShareCode {
     /// (16 bytes)`. Gists with non-standard ids, or keys from older shares, use the long form
     /// `akashic://open/g/<gist>#<key>`.
     pub fn to_link(&self) -> String {
+        format!("akashic://{}", self.token())
+    }
+
+    /// The link to hand out: the web landing page when there is one, else `akashic://`.
+    pub fn to_share_link(&self) -> String {
+        match link_base() {
+            Some(base) => self.to_web_link(&base),
+            None => self.to_link(),
+        }
+    }
+
+    /// `<base>#<token>`: clickable in chat apps and mail; the browser keeps the token local.
+    pub fn to_web_link(&self, base: &str) -> String {
+        format!("{base}#{}", self.token())
+    }
+
+    /// What follows `akashic://`.
+    fn token(&self) -> String {
         if let (Some(seed), Ok(gist)) = (self.key.seed(), hex::decode(&self.gist_id))
             && gist.len() == 16
             && self.gist_id == self.gist_id.to_ascii_lowercase()
@@ -57,9 +90,9 @@ impl ShareCode {
             payload.push(LINK_V1);
             payload.extend_from_slice(&gist);
             payload.extend_from_slice(seed);
-            return format!("akashic://{}", crate::util::base58_encode(&payload));
+            return crate::util::base58_encode(&payload);
         }
-        format!("akashic://open/g/{}#{}", self.gist_id, self.key.to_text())
+        format!("open/g/{}#{}", self.gist_id, self.key.to_text())
     }
 
     /// Compact form, also accepted by `open`.
@@ -71,6 +104,16 @@ impl ShareCode {
     /// trailing punctuation.
     pub fn parse(text: &str) -> Option<Self> {
         let t = strip_wrapping(text);
+        // Web form: any https page with the token after `#` (the landing page may move).
+        if let Some(url) = t.strip_prefix("https://")
+            && let Some((_, frag)) = url.split_once('#')
+        {
+            let frag = frag.trim_start_matches('/');
+            if frag.starts_with("ak1.") || frag.starts_with("akashic://") {
+                return Self::parse(frag);
+            }
+            return Self::parse(&format!("akashic://{frag}"));
+        }
         let (gist_id, key) = if let Some(rest) = t.strip_prefix("akashic://") {
             let rest = rest.trim_end_matches('/');
             if let Some((path, key)) = rest.split_once('#') {
@@ -105,7 +148,9 @@ impl ShareCode {
     /// True if `text` looks like a share (so `akashic <link>` can mean `akashic open <link>`).
     pub fn looks_like(text: &str) -> bool {
         let t = strip_wrapping(text);
-        t.starts_with("akashic://") || t.starts_with("ak1.")
+        t.starts_with("akashic://")
+            || t.starts_with("ak1.")
+            || (t.starts_with("https://") && Self::parse(t).is_some())
     }
 }
 
@@ -304,11 +349,23 @@ mod tests {
             gist_id: "abc123".into(),
             key: ShareKey::generate(),
         };
-        assert_eq!(ShareCode::parse(&odd.to_link()), Some(odd));
+        assert_eq!(ShareCode::parse(&odd.to_link()), Some(odd.clone()));
 
         assert!(ShareCode::parse("akashic://open/g/../x#k").is_none());
         assert!(ShareCode::parse("akashic://notbase58!!").is_none());
         assert!(ShareCode::parse("hello").is_none());
+        // Web links carry the same token after `#`, on any host.
+        let web = c.to_web_link(DEFAULT_LINK_BASE);
+        assert!(web.starts_with("https://") && web.contains("/#"), "{web}");
+        assert_eq!(ShareCode::parse(&web), Some(c.clone()));
+        assert_eq!(ShareCode::parse(&format!("<{web}>.")), Some(c.clone()));
+        assert!(ShareCode::looks_like(&web));
+        let moved = format!("https://example.org/s#/{}", &l["akashic://".len()..]);
+        assert_eq!(ShareCode::parse(&moved), Some(c.clone()));
+        let legacy_web = odd.to_web_link(DEFAULT_LINK_BASE);
+        assert_eq!(ShareCode::parse(&legacy_web), Some(odd.clone()));
+        assert!(!ShareCode::looks_like("https://example.org/page#section"));
+        assert!(ShareCode::parse("https://example.org/").is_none());
         // A corrupted compact link is rejected, never mis-parsed.
         let mut bad = l.clone();
         bad.pop();

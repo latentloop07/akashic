@@ -1,0 +1,80 @@
+name: live compatibility
+
+# Every night, against the newest Claude Code and Codex releases: start a real session in each,
+# share it with akashic, resume it in the other (and the same) harness, and check that the
+# conversation carried over. Catches session-format changes before users do.
+#
+# Needs repository secrets ANTHROPIC_API_KEY and OPENAI_API_KEY (skipped without them).
+# Optional repository variables CLAUDE_MODEL / CODEX_MODEL pick cheaper models.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'haiku' }}
+      CODEX_MODEL: ${{ vars.CODEX_MODEL }}
+    steps:
+      - name: Check for API keys
+        id: keys
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ] && [ -n "$OPENAI_API_KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ANTHROPIC_API_KEY / OPENAI_API_KEY secrets are not set; skipping."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.keys.outputs.ok
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.keys.outputs.ok
+      - uses: Swatinem/rust-cache@v2
+        if: steps.keys.outputs.ok
+      - uses: actions/setup-node@v4
+        if: steps.keys.outputs.ok
+        with:
+          node-version: 22
+      - name: Install the newest Claude Code and Codex
+        if: steps.keys.outputs.ok
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest @openai/codex@latest
+          printenv OPENAI_API_KEY | codex login --with-api-key
+          claude --version; codex --version
+      - name: Build akashic
+        if: steps.keys.outputs.ok
+        run: cargo build --release --locked
+      - name: Share and resume in every direction
+        id: live
+        if: steps.keys.outputs.ok
+        run: ./scripts/live-compat.sh 2>&1 | tee live.log
+        shell: bash -o pipefail {0}
+      - name: Open an issue on failure
+        if: failure() && steps.live.outcome == 'failure' && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versions="$(claude --version 2>/dev/null) / $(codex --version 2>/dev/null)"
+          title="Live compatibility failed: $versions"
+          if gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number' | grep -q .; then
+            exit 0
+          fi
+          {
+            echo "The nightly live check failed against $versions."
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo '```'
+            tail -40 live.log
+            echo '```'
+          } > body.md
+          gh issue create --title "$title" --body-file body.md
