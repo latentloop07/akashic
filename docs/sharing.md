@@ -30,7 +30,7 @@ own copy. `/akashic:share no-code` leaves the code out.
 Click the link, or paste it into a terminal and press Enter:
 
 ```text
-$ https://latentloop07.github.io/akashic-links/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
+$ https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
 
   Continue in
     1  Claude Code    native
@@ -65,7 +65,7 @@ All four directions are verified against the real CLIs by
 ## Links
 
 ```text
-https://latentloop07.github.io/akashic-links/#<token>
+https://luna-prompts.github.io/akashic/#<token>
 ```
 
 The token is base58 of `version | gist id | 128-bit secret`, about 45 characters. It sits after `#`,

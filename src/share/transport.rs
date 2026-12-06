@@ -32,7 +32,10 @@ pub struct ShareCode {
 const LINK_V1: u8 = 1;
 
 /// Landing page that share links point at (static; it only reads the part after `#`).
-pub const DEFAULT_LINK_BASE: &str = "https://latentloop07.github.io/akashic-links/";
+pub const DEFAULT_LINK_BASE: &str = "https://luna-prompts.github.io/akashic/";
+
+/// Earlier landing pages; links made with them still open (that page now redirects here).
+pub const LEGACY_LINK_BASES: &[&str] = &["https://latentloop07.github.io/akashic-links/"];
 
 /// The landing page for new links: `AKASHIC_LINK_BASE` if set (empty = `akashic://` links).
 pub fn link_base() -> Option<String> {
@@ -360,6 +363,9 @@ mod tests {
         assert_eq!(ShareCode::parse(&web), Some(c.clone()));
         assert_eq!(ShareCode::parse(&format!("<{web}>.")), Some(c.clone()));
         assert!(ShareCode::looks_like(&web));
+        for old in LEGACY_LINK_BASES {
+            assert_eq!(ShareCode::parse(&c.to_web_link(old)), Some(c.clone()));
+        }
         let moved = format!("https://example.org/s#/{}", &l["akashic://".len()..]);
         assert_eq!(ShareCode::parse(&moved), Some(c.clone()));
         let legacy_web = odd.to_web_link(DEFAULT_LINK_BASE);

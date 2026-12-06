@@ -2,7 +2,7 @@
 # Install akashic and wire it up in one step.
 #
 #   ./install.sh            from a checkout
-#   curl -fsSL https://raw.githubusercontent.com/latentloop07/akashic/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/luna-prompts/akashic/main/install.sh | sh
 #
 # 1. Installs a prebuilt binary from the latest GitHub release when one exists for this
 #    platform; otherwise builds from source with cargo.
@@ -10,7 +10,7 @@
 #    clickable akashic:// links, and paste-to-open in zsh.
 set -eu
 
-REPO="${AKASHIC_REPO:-latentloop07/akashic}"
+REPO="${AKASHIC_REPO:-luna-prompts/akashic}"
 BIN_DIR="${AKASHIC_BIN_DIR:-$HOME/.local/bin}"
 
 say() { printf '  %s\n' "$*"; }

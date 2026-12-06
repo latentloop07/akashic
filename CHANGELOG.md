@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-06
+
+### Changed
+- The project moved to [luna-prompts/akashic](https://github.com/luna-prompts/akashic). Share links
+  now point at `https://luna-prompts.github.io/akashic/`, served from this repository. Links made
+  with 0.1.0 keep working: the old page redirects, and the CLI accepts them as before.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
@@ -27,5 +34,6 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/latentloop07/akashic/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/latentloop07/akashic/releases/tag/v0.1.0
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/luna-prompts/akashic/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/luna-prompts/akashic/releases/tag/v0.1.0

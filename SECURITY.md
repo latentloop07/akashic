@@ -6,7 +6,7 @@ other people send. Security reports are taken seriously and handled first.
 ## Reporting a vulnerability
 
 Please **do not open a public issue**. Report privately through GitHub:
-**[Security → Report a vulnerability](https://github.com/latentloop07/akashic/security/advisories/new)**.
+**[Security → Report a vulnerability](https://github.com/luna-prompts/akashic/security/advisories/new)**.
 
 Include what you found, how to reproduce it, and the impact you see. You can expect an
 acknowledgement within 3 days and a fix or mitigation plan within 14 days for confirmed issues. You

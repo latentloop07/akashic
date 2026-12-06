@@ -5,7 +5,7 @@ Thanks for helping. Bug reports, fixes, documentation and adapters for new tools
 ## Getting started
 
 ```sh
-git clone https://github.com/latentloop07/akashic && cd akashic
+git clone https://github.com/luna-prompts/akashic && cd akashic
 cargo build
 cargo test
 ```
@@ -60,7 +60,7 @@ touch conversion, `share` or `open`. CI runs it nightly against the newest relea
 | `src/share/` | Bundles, encryption, secret scrubbing, code capture/restore, conversion between harnesses |
 | `src/share_cmd.rs`, `src/ui.rs` | `share` / `open` / `unshare` commands and terminal presentation |
 | `src/setup.rs`, `src/service.rs` | Claude Code plugin, link handler, zsh integration, background service |
-| `site/` | Static landing page for share links (published to `latentloop07/akashic-links`) |
+| `site/` | Static landing page for share links (deployed to GitHub Pages by `.github/workflows/pages.yml`) |
 | `tests/` | End-to-end tests over synthetic fixtures |
 | `scripts/live-compat.sh` | Live test against the real CLIs |
 

@@ -337,14 +337,20 @@ const RC_MARKER: &str = "# akashic: open pasted akashic:// links";
 /// zsh line-editor hook: when the line is just an akashic link, run `akashic open '<link>'`.
 pub fn zsh_snippet(bin: &str) -> String {
     // Web links: the landing page's address, when it is plain enough to embed in a pattern.
-    let web = crate::share::transport::link_base()
+    let web: String = crate::share::transport::link_base()
+        .into_iter()
+        .chain(
+            crate::share::transport::LEGACY_LINK_BASES
+                .iter()
+                .map(|b| b.to_string()),
+        )
         .filter(|b| {
             b.starts_with("https://")
                 && b.chars()
                     .all(|c| c.is_ascii_alphanumeric() || "-._~/:".contains(c))
         })
         .map(|b| format!(r#" || "$line" == "{b}#"*"#))
-        .unwrap_or_default();
+        .collect();
     format!(
         r#"{RC_MARKER}
 _akashic_accept_line() {{

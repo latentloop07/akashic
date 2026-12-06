@@ -4,8 +4,8 @@
 
 **Share an AI coding session with a link. Continue it in Claude Code or Codex, on any machine.**
 
-[![CI](https://github.com/latentloop07/akashic/actions/workflows/ci.yml/badge.svg)](https://github.com/latentloop07/akashic/actions/workflows/ci.yml)
-[![Live compatibility](https://github.com/latentloop07/akashic/actions/workflows/live.yml/badge.svg)](https://github.com/latentloop07/akashic/actions/workflows/live.yml)
+[![CI](https://github.com/luna-prompts/akashic/actions/workflows/ci.yml/badge.svg)](https://github.com/luna-prompts/akashic/actions/workflows/ci.yml)
+[![Live compatibility](https://github.com/luna-prompts/akashic/actions/workflows/live.yml/badge.svg)](https://github.com/luna-prompts/akashic/actions/workflows/live.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Platforms: macOS · Linux](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux-lightgrey)
 
@@ -40,7 +40,7 @@ byte-exact copy of every conversation, searchable in milliseconds.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/latentloop07/akashic/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/luna-prompts/akashic/main/install.sh | sh
 ```
 
 The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
@@ -58,9 +58,9 @@ Running it again is safe. `akashic doctor` checks every piece and says how to fi
 <summary>Install from a clone, or build manually</summary>
 
 ```sh
-git clone https://github.com/latentloop07/akashic && ./akashic/install.sh
+git clone https://github.com/luna-prompts/akashic && ./akashic/install.sh
 # or
-cargo install --locked --git https://github.com/latentloop07/akashic
+cargo install --locked --git https://github.com/luna-prompts/akashic
 akashic setup
 ```
 
@@ -80,7 +80,7 @@ in (`gh auth login`); opening a link needs nothing extra.
 You get a link like:
 
 ```text
-https://latentloop07.github.io/akashic-links/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
+https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
 ```
 
 Send it anywhere. To open it, click it (or paste it into a terminal and press Enter) and pick a

@@ -7,5 +7,5 @@ Harassment, personal attacks and discriminatory language are not tolerated in is
 or any other project space.
 
 Report unacceptable behavior privately to the maintainer through
-[GitHub](https://github.com/latentloop07). Reports are handled confidentially, and maintainers may
+[GitHub](https://github.com/luna-prompts). Reports are handled confidentially, and maintainers may
 remove content or block participants who break these rules.
