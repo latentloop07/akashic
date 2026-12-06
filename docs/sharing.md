@@ -27,19 +27,20 @@ own copy. `/akashic:share no-code` leaves the code out.
 
 ## Open
 
-Everyone gets the same link. Its page has one **Open conversation** button: with akashic
-installed it opens the terminal directly; without, it copies this command (and shows it), which
-works on any Mac or Linux terminal:
+A share prints one command. Pasted into any Mac or Linux terminal, it opens the conversation:
 
 ```sh
-curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s <token>
+curl -fsSL https://luna-prompts.github.io/akashic/open | sh -s <token>
 ```
 
 It installs or updates akashic (prebuilt binary, checksum verified), sets it up without first
 archiving the opener's whole history (the background service does that right after), and opens the
 share. The token is passed to the script as an argument; it never goes into a URL.
 
-**With akashic**, click the link, or paste it into a terminal and press Enter:
+The share also prints a link, `https://luna-prompts.github.io/akashic/#<token>`, for chat apps and
+browsers. Its page has an **Open conversation** button (with akashic installed, the terminal opens
+directly; without, it copies the command above). With akashic, the link can also be pasted into a
+terminal:
 
 ```text
 $ https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe

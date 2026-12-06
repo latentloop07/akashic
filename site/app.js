@@ -24,10 +24,8 @@
     return !!b && b.length === 33 && b[0] === 1;
   }
 
-  function installer() {
-    return location.origin + location.pathname.replace(/[^/]*$/, "") + "install.sh";
-  }
-  document.getElementById("install").textContent = "curl -fsSL " + installer() + " | sh";
+  var here = location.origin + location.pathname.replace(/[^/]*$/, "");
+  document.getElementById("install").textContent = "curl -fsSL " + here + "install.sh | sh";
 
   var raw = decodeURIComponent(location.hash.slice(1)).replace(/^\/+/, "").trim();
   var show = function (id) { document.getElementById(id).hidden = false; };
@@ -40,7 +38,7 @@
     var arg = /^[A-Za-z0-9]+$/.test(raw) ? raw : "'" + link + "'";
     document.getElementById("open").href = link;
     document.getElementById("command").textContent =
-      "curl -fsSL " + installer() + " | sh -s " + arg;
+      "curl -fsSL " + here + "open | sh -s " + arg;
     show("share");
     document.getElementById("install-section").hidden = true;
     document.title = "akashic · open shared conversation";

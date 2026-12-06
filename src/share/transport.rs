@@ -83,6 +83,20 @@ impl ShareCode {
         format!("{base}#{}", self.token())
     }
 
+    /// The command to send: pasted into any terminal, it installs akashic if needed (or updates
+    /// it), then opens this share. Only for the official page, which serves the script at `open`;
+    /// with another landing page, falls back to `akashic open <link>`.
+    pub fn open_command(&self) -> String {
+        let token = self.token();
+        match link_base().filter(|b| b == DEFAULT_LINK_BASE) {
+            Some(base) if token.chars().all(|c| c.is_ascii_alphanumeric()) => {
+                format!("curl -fsSL {base}open | sh -s {token}")
+            }
+            Some(base) => format!("curl -fsSL {base}open | sh -s '{}'", self.to_link()),
+            None => format!("akashic open '{}'", self.to_share_link()),
+        }
+    }
+
     /// What follows `akashic://`.
     fn token(&self) -> String {
         if let (Some(seed), Ok(gist)) = (self.key.seed(), hex::decode(&self.gist_id))
@@ -363,6 +377,17 @@ mod tests {
         assert_eq!(ShareCode::parse(&web), Some(c.clone()));
         assert_eq!(ShareCode::parse(&format!("<{web}>.")), Some(c.clone()));
         assert!(ShareCode::looks_like(&web));
+        let cmd = c.open_command();
+        assert!(
+            cmd.starts_with("curl -fsSL https://") && cmd.contains("/open | sh -s "),
+            "{cmd}"
+        );
+        let arg = cmd.rsplit(' ').next().unwrap();
+        assert_eq!(
+            ShareCode::parse(&format!("akashic://{arg}")),
+            Some(c.clone())
+        );
+        assert!(old.open_command().ends_with('\''));
         for old in LEGACY_LINK_BASES {
             assert_eq!(ShareCode::parse(&c.to_web_link(old)), Some(c.clone()));
         }

@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-06
+
+### Changed
+- **Shares print one command to send:**
+  `curl -fsSL https://luna-prompts.github.io/akashic/open | sh -s <token>`. Pasted into any Mac or
+  Linux terminal it installs or updates akashic as needed and opens the conversation; when akashic
+  is already current it opens straight away. The link is still printed for chat apps and browsers.
+
 ## [0.1.3] - 2026-12-06
 
 ### Changed
@@ -55,7 +63,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/luna-prompts/akashic/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/luna-prompts/akashic/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/luna-prompts/akashic/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/luna-prompts/akashic/compare/v0.1.0...v0.1.1

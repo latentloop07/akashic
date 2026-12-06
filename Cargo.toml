@@ -1,6 +1,6 @@
 [package]
 name = "akashic"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "Share AI coding sessions with a link and continue them in Claude Code or Codex; a lifetime archive of every conversation"
 license = "Apache-2.0"

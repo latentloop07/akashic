@@ -1,7 +1,7 @@
 name: pages
 
 # Publishes site/ (the landing page that share links point at) and install.sh to
-# https://luna-prompts.github.io/akashic/, so `curl -fsSL .../install.sh | sh -s <token>` installs
+# https://luna-prompts.github.io/akashic/, so `curl -fsSL .../open | sh -s <token>` installs
 # akashic and opens a share in one step.
 on:
   push:
@@ -26,7 +26,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      - run: cp install.sh site/install.sh
+      # The same script at two addresses: `open` (what shares send) and `install.sh`.
+      - run: cp install.sh site/install.sh && cp install.sh site/open
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

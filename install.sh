@@ -2,7 +2,7 @@
 # Install or update akashic, and optionally open a share, in one step.
 #
 #   curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh             install / update
-#   curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s <link>   ...then open a share
+#   curl -fsSL https://luna-prompts.github.io/akashic/open | sh -s <token>        ...then open a share
 #   ./install.sh [<link>]                                                          from a checkout
 #
 # 1. If akashic is missing or older than the latest release, installs the prebuilt release binary

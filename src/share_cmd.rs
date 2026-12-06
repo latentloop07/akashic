@@ -321,14 +321,18 @@ pub fn share(cfg: &Config, a: ShareArgs) -> Result<()> {
         println!("{}", code.to_share_link());
         return Ok(());
     }
-    ui::ok("Shared. Send this link; it is all anyone needs:");
+    ui::ok("Shared. Send this; they paste it into a terminal and continue from here:");
     eprintln!();
-    println!("    {}", ui::link(&code.to_share_link()));
+    println!("    {}", ui::bold(&code.open_command()));
     eprintln!();
     ui::note(
-        "They click it (or paste it into a terminal), pick Claude Code or Codex, and continue",
+        "Any Mac or Linux terminal: installs akashic if needed, then asks Claude Code or Codex.",
     );
-    ui::note("from here. No akashic yet? The page sets it up with one paste.");
+    eprintln!(
+        "    {} {}",
+        ui::dim("Or as a link:"),
+        ui::link(&code.to_share_link())
+    );
     ui::note(&format!("Revoke anytime: akashic unshare {}", code.gist_id));
     eprintln!();
     Ok(())
@@ -405,7 +409,8 @@ fn share_from_hook(cfg: &Config, session: Option<&str>, no_code: bool) -> Result
     }
     let code = publish(cfg, &p)?;
     Ok(format!(
-        "✓ Shared “{title}” up to this message\n\n  {}\n\nSend this link. They open it, pick Claude Code or Codex, and continue from here. No akashic yet? The page sets it up in one paste.\n\n{} · revoke: akashic unshare {}",
+        "✓ Shared “{title}” up to this message. Send this:\n\n  {}\n\nThey paste it into any terminal (Mac or Linux). It installs akashic if needed, asks Claude Code or Codex, and continues from here.\nOr as a link: {}\n\n{} · revoke: akashic unshare {}",
+        code.open_command(),
         code.to_share_link(),
         details.join(" · "),
         code.gist_id
