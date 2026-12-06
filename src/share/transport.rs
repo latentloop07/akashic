@@ -83,6 +83,19 @@ impl ShareCode {
         format!("{base}#{}", self.token())
     }
 
+    /// One terminal command that installs akashic if it is missing (or updates it), then opens
+    /// this share. Only for the official landing page, which also serves the installer.
+    pub fn install_command(&self) -> Option<String> {
+        let base = link_base().filter(|b| b == DEFAULT_LINK_BASE)?;
+        let token = self.token();
+        let arg = if token.chars().all(|c| c.is_ascii_alphanumeric()) {
+            token
+        } else {
+            format!("'{}'", self.to_link())
+        };
+        Some(format!("curl -fsSL {base}install.sh | sh -s {arg}"))
+    }
+
     /// What follows `akashic://`.
     fn token(&self) -> String {
         if let (Some(seed), Ok(gist)) = (self.key.seed(), hex::decode(&self.gist_id))
@@ -346,7 +359,7 @@ mod tests {
         };
         let long = old.to_link();
         assert!(long.starts_with("akashic://open/g/6ba5d776fceebad13adc1b598ea3dfc8#"));
-        assert_eq!(ShareCode::parse(&long), Some(old));
+        assert_eq!(ShareCode::parse(&long), Some(old.clone()));
         // Non-standard gist ids fall back to the long form.
         let odd = ShareCode {
             gist_id: "abc123".into(),
@@ -363,6 +376,20 @@ mod tests {
         assert_eq!(ShareCode::parse(&web), Some(c.clone()));
         assert_eq!(ShareCode::parse(&format!("<{web}>.")), Some(c.clone()));
         assert!(ShareCode::looks_like(&web));
+        let cmd = c.install_command().unwrap();
+        assert!(cmd.starts_with("curl -fsSL https://") && cmd.contains("/install.sh | sh -s "));
+        assert_eq!(
+            ShareCode::parse(
+                cmd.rsplit(' ')
+                    .next()
+                    .map(|t| format!("akashic://{t}"))
+                    .as_deref()
+                    .unwrap()
+            ),
+            Some(c.clone())
+        );
+        let legacy_cmd = old.install_command().unwrap();
+        assert!(legacy_cmd.ends_with('\''), "{legacy_cmd}");
         for old in LEGACY_LINK_BASES {
             assert_eq!(ShareCode::parse(&c.to_web_link(old)), Some(c.clone()));
         }

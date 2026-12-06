@@ -24,6 +24,11 @@
     return !!b && b.length === 33 && b[0] === 1;
   }
 
+  function installer() {
+    return location.origin + location.pathname.replace(/[^/]*$/, "") + "install.sh";
+  }
+  document.getElementById("install").textContent = "curl -fsSL " + installer() + " | sh";
+
   var raw = decodeURIComponent(location.hash.slice(1)).replace(/^\/+/, "").trim();
   var show = function (id) { document.getElementById(id).hidden = false; };
 
@@ -31,9 +36,13 @@
   else if (!valid(raw)) { show("invalid"); }
   else {
     var link = raw.indexOf("ak1.") === 0 ? raw : "akashic://" + raw;
+    // The installer is served next to this page; it installs or updates akashic, then opens.
+    var arg = /^[A-Za-z0-9]+$/.test(raw) ? raw : "'" + link + "'";
     document.getElementById("open").href = link;
-    document.getElementById("command").textContent = "akashic open '" + link + "'";
+    document.getElementById("command").textContent =
+      "curl -fsSL " + installer() + " | sh -s " + arg;
     show("share");
+    document.getElementById("install-section").hidden = true;
     document.title = "akashic · open shared conversation";
 
     // If no app took the link, the page keeps focus: point at the install step.

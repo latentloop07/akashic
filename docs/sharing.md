@@ -27,7 +27,17 @@ own copy. `/akashic:share no-code` leaves the code out.
 
 ## Open
 
-Click the link, or paste it into a terminal and press Enter:
+**Without akashic** (or with an old version), paste the one-line command the share printed:
+
+```sh
+curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s <token>
+```
+
+It installs or updates akashic (prebuilt binary, checksum verified), sets it up without first
+archiving the opener's whole history (the background service does that right after), and opens the
+share. The token is passed to the script as an argument; it never goes into a URL.
+
+**With akashic**, click the link, or paste it into a terminal and press Enter:
 
 ```text
 $ https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe

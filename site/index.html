@@ -22,16 +22,15 @@
     <h1>Pick up where they left off.</h1>
     <p class="lede">Someone shared an AI coding session with you. Open it in your terminal and continue in <strong>Claude Code</strong> or <strong>Codex</strong>, with the conversation, tool calls and code exactly where they were.</p>
 
-    <a id="open" class="button" href="#">Open in terminal</a>
-    <p id="nothing" class="hint" hidden>Nothing happened? akashic isn't installed on this machine yet; see below.</p>
+    <p class="label">Paste this into your terminal</p>
+    <div class="cmd primary"><code id="command"></code><button class="copy" data-copy="command">Copy</button></div>
+    <p class="hint">Mac or Linux. Installs akashic if it isn't there (or updates it), then asks: Claude Code or Codex.</p>
 
-    <div class="step">
-      <span class="num">or</span>
-      <div class="body">
-        <p>Paste this into a terminal:</p>
-        <div class="cmd"><code id="command"></code><button class="copy" data-copy="command">Copy</button></div>
-      </div>
+    <div class="already">
+      <span>Already have akashic?</span>
+      <a id="open" class="button secondary" href="#">Open in terminal</a>
     </div>
+    <p id="nothing" class="hint" hidden>Nothing happened? Use the command above; it sets everything up.</p>
   </section>
 
   <section id="invalid" hidden>
@@ -46,9 +45,9 @@
     <p class="lede">Type <code>/akashic:share</code> in Claude Code, or <code>!akashic share</code> in Codex, and get a link. Whoever opens it continues the same conversation in Claude Code or Codex, on their machine, with the code at the same commit.</p>
   </section>
 
-  <section class="install">
+  <section id="install-section" class="install">
     <h2>Install akashic <span class="dim">(once)</span></h2>
-    <div class="cmd"><code id="install">curl -fsSL https://raw.githubusercontent.com/luna-prompts/akashic/main/install.sh | sh</code><button class="copy" data-copy="install">Copy</button></div>
+    <div class="cmd"><code id="install">curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh</code><button class="copy" data-copy="install">Copy</button></div>
     <p class="hint">macOS and Linux. Sets up clickable links and the <code>/akashic:share</code> command, then this link opens with one click.</p>
   </section>
 

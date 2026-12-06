@@ -6,6 +6,20 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-06
+
+### Added
+- **One command for people without akashic.** Every share also prints
+  `curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s <token>`: it installs akashic
+  if it is missing, updates it if it is old, and opens the conversation. The landing page offers the
+  same command behind one Copy button.
+
+### Changed
+- The installer updates an existing akashic in place, leaves an up-to-date one alone, and is served
+  from the landing page (`https://luna-prompts.github.io/akashic/install.sh`).
+- When opening a share right after installing, setup no longer archives the whole history first;
+  the background service does that shortly after.
+
 ## [0.1.1] - 2026-12-06
 
 ### Changed
@@ -34,6 +48,7 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/luna-prompts/akashic/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/luna-prompts/akashic/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/luna-prompts/akashic/releases/tag/v0.1.0

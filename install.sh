@@ -1,86 +1,145 @@
 #!/bin/sh
-# Install akashic and wire it up in one step.
+# Install or update akashic, and optionally open a share, in one step.
 #
-#   ./install.sh            from a checkout
-#   curl -fsSL https://raw.githubusercontent.com/luna-prompts/akashic/main/install.sh | sh
+#   curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh             install / update
+#   curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s <link>   ...then open a share
+#   ./install.sh [<link>]                                                          from a checkout
 #
-# 1. Installs a prebuilt binary from the latest GitHub release when one exists for this
-#    platform; otherwise builds from source with cargo.
-# 2. Runs `akashic setup`: background archiving, the Claude Code /akashic:share plugin,
-#    clickable akashic:// links, and paste-to-open in zsh.
+# 1. If akashic is missing or older than the latest release, installs the prebuilt release binary
+#    for this platform (checksum verified), in place of the old one; otherwise builds from source.
+#    An up-to-date install is left alone.
+# 2. After an install or update, runs `akashic setup`: background archiving, the Claude Code
+#    /akashic:share plugin, clickable links, and paste-to-open in zsh.
+# 3. With a share link or token, opens it (asks: Claude Code, Codex, or read).
 set -eu
 
 REPO="${AKASHIC_REPO:-luna-prompts/akashic}"
-BIN_DIR="${AKASHIC_BIN_DIR:-$HOME/.local/bin}"
+share="${1:-}"
 
-say() { printf '  %s\n' "$*"; }
+say() { printf '  %s\n' "$*" >&2; }
 die() { printf '  error: %s\n' "$*" >&2; exit 1; }
 
-printf '\n  akashic installer\n\n'
+# "1.2.3" -> comparable number (each part < 1000).
+vnum() { echo "$1" | awk -F. '{ printf "%d", ($1 * 1000000) + ($2 * 1000) + $3 }'; }
 
-case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64)  target=aarch64-apple-darwin ;;
-  Darwin-x86_64) target=x86_64-apple-darwin ;;
-  Linux-x86_64)  target=x86_64-unknown-linux-gnu ;;
-  Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-gnu ;;
-  *) target="" ;;
-esac
+printf '\n  ◆ akashic\n\n' >&2
 
-installed=""
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# ------------------------------------------------------------ what is here, what is current
+current=""
+for c in "$(command -v akashic 2>/dev/null || true)" "$HOME/.local/bin/akashic" "${CARGO_HOME:-$HOME/.cargo}/bin/akashic"; do
+  if [ -n "$c" ] && [ -x "$c" ]; then current="$c"; break; fi
+done
+have=""
+[ -n "$current" ] && have=$("$current" --version 2>/dev/null | awk '{print $2}')
 
-# 1a. Prebuilt release binary (gh handles private repositories; curl handles public ones).
-if [ -n "$target" ] && [ -z "${AKASHIC_FROM_SOURCE:-}" ]; then
-  asset="akashic-$target.tar.gz"
-  got=""
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    gh release download --repo "$REPO" --pattern "$asset" --pattern "$asset.sha256" \
-      --dir "$tmp" >/dev/null 2>&1 && got=1
-  fi
-  if [ -z "$got" ] && command -v curl >/dev/null 2>&1; then
+# Latest release, from the redirect of /releases/latest (no API rate limit).
+latest=""
+if command -v curl >/dev/null 2>&1; then
+  url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null || true)
+  case "$url" in */tag/v*) latest=${url##*/tag/v} ;; esac
+fi
+
+# Update in place, so the akashic already on PATH is the one that changes.
+if [ -n "${AKASHIC_BIN_DIR:-}" ]; then
+  BIN_DIR=$AKASHIC_BIN_DIR
+elif [ -n "$current" ] && [ -w "$(dirname "$current")" ]; then
+  BIN_DIR=$(dirname "$current")
+else
+  BIN_DIR="$HOME/.local/bin"
+fi
+
+need=1
+if [ -n "$have" ] && { [ -z "$latest" ] || [ "$(vnum "$have")" -ge "$(vnum "$latest")" ]; }; then
+  need=""
+  say "akashic $have is up to date"
+fi
+[ -n "${AKASHIC_FROM_SOURCE:-}" ] && need=1
+
+installed="$current"
+if [ -n "$need" ]; then
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64)  target=aarch64-apple-darwin ;;
+    Darwin-x86_64) target=x86_64-apple-darwin ;;
+    Linux-x86_64)  target=x86_64-unknown-linux-gnu ;;
+    Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-gnu ;;
+    *) target="" ;;
+  esac
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  installed=""
+
+  # Prebuilt release binary.
+  if [ -n "$target" ] && [ -z "${AKASHIC_FROM_SOURCE:-}" ] && command -v curl >/dev/null 2>&1; then
+    asset="akashic-$target.tar.gz"
     base="https://github.com/$REPO/releases/latest/download"
-    curl -fsSL "$base/$asset" -o "$tmp/$asset" 2>/dev/null \
-      && curl -fsSL "$base/$asset.sha256" -o "$tmp/$asset.sha256" 2>/dev/null && got=1
-  fi
-  if [ -n "$got" ]; then
-    expected=$(cut -d' ' -f1 < "$tmp/$asset.sha256")
-    if command -v shasum >/dev/null 2>&1; then
-      actual=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
-    else
-      actual=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)
+    if curl -fsSL "$base/$asset" -o "$tmp/$asset" 2>/dev/null \
+      && curl -fsSL "$base/$asset.sha256" -o "$tmp/$asset.sha256" 2>/dev/null; then
+      expected=$(cut -d' ' -f1 < "$tmp/$asset.sha256")
+      if command -v shasum >/dev/null 2>&1; then
+        actual=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
+      else
+        actual=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)
+      fi
+      [ "$expected" = "$actual" ] || die "checksum mismatch for $asset"
+      tar -xzf "$tmp/$asset" -C "$tmp"
+      mkdir -p "$BIN_DIR"
+      # Replace atomically: a running akashic keeps its old file.
+      cp "$tmp/akashic" "$BIN_DIR/.akashic.new" && chmod 755 "$BIN_DIR/.akashic.new"
+      mv -f "$BIN_DIR/.akashic.new" "$BIN_DIR/akashic"
+      installed="$BIN_DIR/akashic"
     fi
-    [ "$expected" = "$actual" ] || die "checksum mismatch for $asset"
-    tar -xzf "$tmp/$asset" -C "$tmp"
-    mkdir -p "$BIN_DIR"
-    install -m 755 "$tmp/akashic" "$BIN_DIR/akashic"
-    installed="$BIN_DIR/akashic"
-    say "installed release binary to $installed"
   fi
+
+  # Build from source.
+  if [ -z "$installed" ]; then
+    if ! command -v cargo >/dev/null 2>&1; then
+      if [ -x "$HOME/.cargo/bin/cargo" ]; then
+        PATH="$HOME/.cargo/bin:$PATH"
+      else
+        die "no prebuilt akashic for this platform and Rust is not installed. Install Rust from https://rustup.rs, then run this again."
+      fi
+    fi
+    here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo "")
+    if [ -n "$here" ] && [ -f "$here/Cargo.toml" ] && grep -q '^name = "akashic"' "$here/Cargo.toml"; then
+      say "building from $here (takes a minute the first time)"
+      cargo install --locked --quiet --path "$here"
+    else
+      say "building from github.com/$REPO (takes a minute the first time)"
+      cargo install --locked --quiet --git "https://github.com/$REPO" akashic
+    fi
+    installed="${CARGO_HOME:-$HOME/.cargo}/bin/akashic"
+  fi
+
+  now=$("$installed" --version 2>/dev/null | awk '{print $2}')
+  if [ -n "$have" ]; then say "updated akashic $have → $now"; else say "installed akashic $now"; fi
+
+  # Wire it up. With a share to open, skip archiving existing history first: the background
+  # service does that right after. (AKASHIC_SETUP_ARGS passes options, e.g. "--no-service".)
+  quick=""
+  if [ -n "$share" ] && "$installed" setup --quick --dry-run --no-service --no-claude --no-links --no-shell \
+    </dev/null >/dev/null 2>&1; then
+    quick="--quick"
+  fi
+  # shellcheck disable=SC2086
+  "$installed" setup $quick ${AKASHIC_SETUP_ARGS:-} </dev/null >&2 || say "setup did not finish; run: akashic setup"
+
+  case ":$PATH:" in
+    *":$(dirname "$installed"):"*) ;;
+    *) say "add $(dirname "$installed") to your PATH (e.g. in ~/.zshrc) so \`akashic\` is found" ;;
+  esac
 fi
 
-# 1b. Build from source.
-if [ -z "$installed" ]; then
-  if ! command -v cargo >/dev/null 2>&1; then
-    [ -x "$HOME/.cargo/bin/cargo" ] && PATH="$HOME/.cargo/bin:$PATH" \
-      || die "no release binary for this platform and Rust is not installed. Install Rust from https://rustup.rs, then run this again."
+# ------------------------------------------------------------ open the share
+# `exec` skips the EXIT trap, so clean up now.
+[ -n "${tmp:-}" ] && rm -rf "$tmp"
+if [ -n "$share" ]; then
+  case "$share" in
+    akashic://* | https://* | ak1.*) ;;
+    *) share="akashic://$share" ;;
+  esac
+  # Piped from curl, stdin is this script; the harness picker needs the keyboard.
+  if [ -r /dev/tty ] && (: </dev/tty) 2>/dev/null; then
+    exec "$installed" open "$share" </dev/tty
   fi
-  here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo "")
-  if [ -n "$here" ] && [ -f "$here/Cargo.toml" ] && grep -q '^name = "akashic"' "$here/Cargo.toml"; then
-    say "building from $here (takes a minute the first time)"
-    cargo install --locked --quiet --path "$here"
-  else
-    say "building from github.com/$REPO (takes a minute the first time)"
-    cargo install --locked --quiet --git "https://github.com/$REPO" akashic
-  fi
-  installed="${CARGO_HOME:-$HOME/.cargo}/bin/akashic"
+  exec "$installed" open "$share"
 fi
-
-# 2. Wire it up. (AKASHIC_SETUP_ARGS passes options through, e.g. "--no-service".)
-# shellcheck disable=SC2086
-"$installed" setup ${AKASHIC_SETUP_ARGS:-} </dev/null
-
-case ":$PATH:" in
-  *":$(dirname "$installed"):"*) ;;
-  *) say "add $(dirname "$installed") to your PATH (e.g. in ~/.zshrc) so \`akashic\` is found" ;;
-esac

@@ -40,10 +40,10 @@ byte-exact copy of every conversation, searchable in milliseconds.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/luna-prompts/akashic/main/install.sh | sh
+curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh
 ```
 
-The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
+Run the same command any time to update. The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
 and ARM) and otherwise builds from source with Cargo. It then runs `akashic setup`, which:
 
 - adds `/akashic:share` to Claude Code (a plugin),
@@ -77,14 +77,20 @@ in (`gh auth login`); opening a link needs nothing extra.
 | Codex | `!akashic share` |
 | Any terminal | `akashic share` |
 
-You get a link like:
+You get two things to send:
 
 ```text
 https://luna-prompts.github.io/akashic/#5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
+
+curl -fsSL https://luna-prompts.github.io/akashic/install.sh | sh -s 5Kd3NBUAdUnhyzenEwVLy9pBKxSwXvE9FMPyR4UKZvpe
 ```
 
-Send it anywhere. To open it, click it (or paste it into a terminal and press Enter) and pick a
-harness:
+- **The link** is for people who have akashic: they click it, or paste it into a terminal and press
+  Enter.
+- **The command** works for anyone on Mac or Linux: it installs akashic if it isn't there (or
+  updates it), then opens the conversation. Nothing else to do first.
+
+Either way, they pick a harness:
 
 ```text
   Continue in
@@ -143,32 +149,8 @@ Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md
 | Claude Code | ✓ sessions and subagents | ✓ `/akashic:share` | ✓ |
 | Codex CLI | ✓ including compressed and archived rollouts | ✓ `!akashic share` | ✓ |
 
-Verified with Claude Code 2.1 and Codex CLI 0.174, and nightly against the newest releases. Gemini
-CLI, Cursor, OpenCode and Copilot CLI are on the [roadmap](#roadmap). Each new tool is one reader
-and one writer on top of a shared schema, and contributions are welcome.
-
-## Roadmap
-
-- [x] Lifetime archive for Claude Code and Codex: vault, index, search, export, background service
-- [x] Share by link: end-to-end encrypted, code and permissions included
-- [x] Cross-harness conversion with native tools, reasoning, long outputs and compaction
-- [x] Clickable links, in-agent sharing, nightly live compatibility tests
-- [ ] Fit very long sessions to the target model's context window
-- [ ] Living links: follow a session as it continues; read-only live view
-- [ ] `akashic recall`: let agents search your past sessions (MCP)
-- [ ] Gemini CLI, Cursor, OpenCode and Copilot CLI
-- [ ] Homebrew, signed macOS binaries, Windows
-
-## Contributing
-
-Bug reports, fixes and adapters for new tools are all welcome. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md). The short version:
-
-```sh
-cargo test                                  # unit + end-to-end tests on synthetic fixtures
-cargo clippy --all-targets -- -D warnings
-scripts/live-compat.sh                      # optional: real Claude Code + Codex (~30 s)
-```
+Verified with Claude Code 2.1 and Codex CLI 0.174, and nightly against the newest releases. Support
+for Gemini CLI, Cursor, OpenCode and Copilot CLI is planned.
 
 ## License
 

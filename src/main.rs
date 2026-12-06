@@ -211,6 +211,9 @@ enum Command {
         /// Skip the background sync
         #[arg(long)]
         no_service: bool,
+        /// Don't archive existing history first; the background service does it shortly after
+        #[arg(long, hide = true)]
+        quick: bool,
     },
     /// Check that everything akashic relies on is in place, and how to fix what is not.
     Doctor,
@@ -310,6 +313,7 @@ fn run() -> Result<()> {
             no_links,
             no_shell,
             no_service,
+            quick,
         } => {
             use akashic::setup;
             ui::header(if uninstall {
@@ -326,9 +330,12 @@ fn run() -> Result<()> {
                     } else if dry_run {
                         Ok("would install the background sync (every 5 minutes)".into())
                     } else {
-                        match sync::sync(&cfg, SourceFilter::All)
-                            .and_then(|_| akashic::service::install(&cfg, 300, false))
-                        {
+                        let first = if quick {
+                            Ok(())
+                        } else {
+                            sync::sync(&cfg, SourceFilter::All).map(|_| ())
+                        };
+                        match first.and_then(|_| akashic::service::install(&cfg, 300, false)) {
                             Ok(_) => Ok("Background sync: archiving every 5 minutes".into()),
                             // Not fatal: containers and minimal Linux installs have no user
                             // service manager. Everything else still works.

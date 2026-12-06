@@ -1,11 +1,12 @@
 name: pages
 
-# Publishes site/ (the landing page that share links point at) to
-# https://luna-prompts.github.io/akashic/.
+# Publishes site/ (the landing page that share links point at) and install.sh to
+# https://luna-prompts.github.io/akashic/, so `curl -fsSL .../install.sh | sh -s <token>` installs
+# akashic and opens a share in one step.
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "install.sh", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +26,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - run: cp install.sh site/install.sh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

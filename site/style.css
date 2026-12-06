@@ -37,4 +37,10 @@ code { font-family: var(--mono); font-size: .88em; }
 .facts li { color: var(--muted); font-size: .92rem; padding-left: 1.1rem; position: relative; }
 .facts li::before { content: "◆"; color: var(--accent); position: absolute; left: 0; font-size: .6rem; top: .45rem; }
 .facts strong { color: var(--text); font-weight: 600; }
+.label { font-weight: 600; margin: 0 0 .6rem; }
+.cmd.primary { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); padding: .75rem .7rem .75rem 1rem; }
+.cmd.primary .copy { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.already { display: flex; align-items: center; gap: 1rem; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .95rem; flex-wrap: wrap; }
+.button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); box-shadow: none; padding: .55rem 1.1rem; font-size: .92rem; }
+.button.secondary:hover { border-color: var(--accent); transform: none; box-shadow: none; }
 [hidden] { display: none !important; }
