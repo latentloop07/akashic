@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-07
+
+### Added
+- `$share` in Codex: pick **share** from the `$` menu and the link appears in the chat with no model
+  turn, like `/akashic:share` in Claude Code. `akashic setup` installs it as a Codex plugin; Codex
+  asks you to approve its hook once. `!akashic share` still works.
+
+### Changed
+- `akashic unshare` says that GitHub may serve a revoked share from its cache for a short while.
+
 ## [0.1.9] - 2026-12-06
 
 ### Fixed
@@ -122,7 +132,8 @@ All notable changes are listed here. The format follows
   crash-safe sync; SQLite + FTS5 index; `sessions`, `show`, `search`, `raw`, `export`, `status`,
   `verify`, `reindex`; launchd / systemd background service.
 
-[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/luna-prompts/akashic/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/luna-prompts/akashic/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/luna-prompts/akashic/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/luna-prompts/akashic/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/luna-prompts/akashic/compare/v0.1.6...v0.1.7

@@ -191,7 +191,7 @@ enum Command {
         #[arg(long, default_value_t = 24 * 1024)]
         max_inline: usize,
     },
-    /// Add /akashic:share to Claude Code and make akashic:// links open in a terminal.
+    /// Add /akashic:share to Claude Code and $share to Codex, and make akashic:// links open in a terminal.
     Setup {
         /// Remove what setup added
         #[arg(long)]
@@ -202,6 +202,9 @@ enum Command {
         /// Skip the Claude Code plugin
         #[arg(long)]
         no_claude: bool,
+        /// Skip the Codex plugin
+        #[arg(long)]
+        no_codex: bool,
         /// Skip the akashic:// link handler
         #[arg(long)]
         no_links: bool,
@@ -222,7 +225,7 @@ enum Command {
     /// Entry points for agent hooks (used by the plugins `setup` installs).
     #[command(hide = true)]
     Hook {
-        /// `claude-prompt`
+        /// `claude-prompt` or `codex-prompt`
         kind: String,
     },
     /// Revoke a share you created, so its code stops working.
@@ -312,6 +315,7 @@ fn run() -> Result<()> {
             uninstall,
             dry_run,
             no_claude,
+            no_codex,
             no_links,
             no_shell,
             no_service,
@@ -360,6 +364,18 @@ fn run() -> Result<()> {
                         setup::install_claude_plugin(&cfg.home, dry_run)
                     } else {
                         Ok("Claude Code not installed; skipped its plugin".into())
+                    },
+                ));
+            }
+            // Codex asks the user to review a new hook at its next start. Someone opening their first
+            // share (`--quick`) should land in the conversation, not in that question.
+            if !no_codex && !quick {
+                steps.push((
+                    "Codex",
+                    if uninstall {
+                        setup::uninstall_codex_plugin(&cfg.codex_home)
+                    } else {
+                        setup::install_codex_plugin(&cfg.home, &cfg.codex_home, dry_run)
                     },
                 ));
             }
@@ -435,7 +451,8 @@ fn run() -> Result<()> {
             }
         }
         Command::Hook { kind } => match kind.as_str() {
-            "claude-prompt" => share_cmd::claude_prompt_hook(&cfg)?,
+            "claude-prompt" => share_cmd::prompt_hook(&cfg, false)?,
+            "codex-prompt" => share_cmd::prompt_hook(&cfg, true)?,
             other => anyhow::bail!("unknown hook {other}"),
         },
         Command::Sync {

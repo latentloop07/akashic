@@ -16,14 +16,18 @@ into the harness they choose.
 | In | Type | What happens |
 |---|---|---|
 | Claude Code | `/akashic:share` | A prompt hook shares the session up to this point and prints the link in the chat. No model turn, no tokens, about a second. |
-| Codex | `!akashic share` | Codex runs it as a shell command (no model turn); akashic finds the thread through `CODEX_THREAD_ID`. |
+| Codex | `$share` | Pick **share** from the menu and press Enter. The same kind of prompt hook answers, with no model turn. |
+| Codex, without the plugin | `!akashic share` | Codex runs it as a shell command (no model turn); akashic finds the thread through `CODEX_THREAD_ID`. |
 | Any terminal | `akashic share [session]` | Shows a preview of exactly what will leave the machine and asks before uploading. |
 
 `/share` itself is Claude Code's built-in bug-report command, so the plugin's command is
-namespaced. Codex has no custom slash commands, so it uses `!`.
+namespaced. Codex's slash commands are built in and cannot be extended, so there it is a plugin skill
+in the `$` menu. Codex runs a hook only after you approve it: choose **Trust** when it shows "Hooks
+need review" (once), or use `/hooks`. Without approval, `$share` still works through a model turn.
+Installing akashic by opening a share skips the Codex plugin; `akashic setup` adds it.
 
 `share` reads the session from the akashic vault, so it works even after the agent has deleted its
-own copy. `/akashic:share no-code` leaves the code out.
+own copy. `/akashic:share no-code` (or `$akashic:share no-code`) leaves the code out.
 
 ## Open
 
@@ -117,7 +121,8 @@ Scrubbing is a safety net, not a guarantee. Read the preview before you confirm.
 - Commit ids, paths, folder names and timestamps from the share are validated before git or the file
   system sees them. Shared text is stripped of terminal control sequences before it is printed.
 
-**Revocation.** `akashic unshare <link>` deletes the gist; the link stops working. Anyone who already
+**Revocation.** `akashic unshare <link>` deletes the gist; the link stops working once GitHub's
+short-lived cache expires, usually within a few minutes. Anyone who already
 opened it keeps their copy.
 
 ## Commands

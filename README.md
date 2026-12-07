@@ -55,7 +55,7 @@ curl -fsSL https://luna-prompts.github.io/akashic/install | sh
 Update any time with `akashic update`. The installer uses a prebuilt binary when there is one for your platform (macOS and Linux, x86-64
 and ARM) and otherwise builds from source with Cargo. It then runs `akashic setup`, which:
 
-- adds `/akashic:share` to Claude Code (a plugin),
+- adds `/akashic:share` to Claude Code and `$share` to Codex (plugins),
 - makes share links open in your terminal when clicked,
 - lets you paste a link into zsh and press Enter,
 - starts background archiving (launchd on macOS, a systemd user timer on Linux).
@@ -83,8 +83,11 @@ in (`gh auth login`); opening a link needs nothing extra.
 | Where you are | Type |
 |---|---|
 | Claude Code | `/akashic:share` |
-| Codex | `!akashic share` |
+| Codex | `$share`, then Enter to pick it |
 | Any terminal | `akashic share` |
+
+The first time, Codex asks you to review akashic's hook; approve it once. `!akashic share` works in
+Codex without the plugin.
 
 You get one command to send, already copied to your clipboard:
 
@@ -162,7 +165,7 @@ Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md
 | | Archive | Share from | Open in |
 |---|:-:|:-:|:-:|
 | Claude Code | ✓ sessions and subagents | ✓ `/akashic:share` | ✓ |
-| Codex CLI | ✓ including compressed and archived rollouts | ✓ `!akashic share` | ✓ |
+| Codex CLI | ✓ including compressed and archived rollouts | ✓ `$share` | ✓ |
 
 Verified with Claude Code 2.1 and Codex CLI 0.174, and nightly against the newest releases. Support
 for Gemini CLI, Cursor, OpenCode and Copilot CLI is planned.

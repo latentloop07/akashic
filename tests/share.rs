@@ -624,6 +624,26 @@ fn claude_prompt_hook_binary() {
     .unwrap();
     assert_eq!(b.manifest.native_id, SID);
     assert!(b.manifest.git.is_some());
+    // Codex: same request from its `$` menu; its hook parser rejects fields it does not know.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akashic"))
+        .args(["hook", "codex-prompt"])
+        .env("AKASHIC_HOME", &w.sharer.home)
+        .env("CLAUDE_CONFIG_DIR", &w.sharer.claude_home)
+        .env("CODEX_HOME", &w.sharer.codex_home)
+        .env("AKASHIC_SHARE_TO_DIR", &out_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let event = json!({"session_id": SID, "prompt": "$akashic:share"}).to_string();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(event.as_bytes()).unwrap();
+    drop(stdin);
+    let out: Value = serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap();
+    assert!(out["reason"].as_str().unwrap().contains("Shared"));
+    let mut fields: Vec<&String> = out.as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(fields, ["decision", "reason"]);
     // An unknown session still blocks (so the command never reaches the model) and says why.
     let mut child = Command::new(env!("CARGO_BIN_EXE_akashic"))
         .args(["hook", "claude-prompt"])

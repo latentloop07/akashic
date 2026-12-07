@@ -330,6 +330,143 @@ pub fn uninstall_claude_plugin() -> Result<String> {
     Ok(notes.join("; "))
 }
 
+// ---------------------------------------------------------------- Codex plugin
+
+pub fn codex_marketplace_dir(akashic_home: &std::path::Path) -> PathBuf {
+    akashic_home.join("integrations/codex")
+}
+
+/// Write the Codex plugin: a `share` skill, picked from the `$` menu, plus a prompt hook that
+/// answers it without a model turn. Codex runs a hook only after the user approves it, and asks
+/// again when any file of the plugin changes, so nothing here may vary between akashic releases
+/// without a reason (the version included).
+pub fn write_codex_plugin(akashic_home: &std::path::Path) -> Result<PathBuf> {
+    const ABOUT: &str =
+        "Share this conversation as a link anyone can resume in Claude Code or Codex";
+    let root = codex_marketplace_dir(akashic_home);
+    let plugin = root.join("plugins/akashic");
+    let bin = shell_quote(&exe()?.to_string_lossy());
+    let files: Vec<(PathBuf, String)> = vec![
+        (
+            root.join(".agents/plugins/marketplace.json"),
+            serde_json::to_string_pretty(&serde_json::json!({
+                "name": "akashic",
+                "interface": { "displayName": "akashic" },
+                "plugins": [{
+                    "name": "akashic",
+                    "source": { "source": "local", "path": "./plugins/akashic" },
+                    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+                    "category": "Productivity"
+                }]
+            }))?,
+        ),
+        (
+            plugin.join(".codex-plugin/plugin.json"),
+            serde_json::to_string_pretty(&serde_json::json!({
+                "name": "akashic",
+                "version": "1.0.0",
+                "description": ABOUT,
+                "skills": "./skills/",
+                "hooks": "./hooks/hooks.json",
+                "interface": {
+                    "displayName": "akashic",
+                    "shortDescription": ABOUT,
+                    "developerName": "LunaPrompts",
+                    "websiteURL": "https://github.com/luna-prompts/akashic"
+                }
+            }))?,
+        ),
+        (
+            plugin.join("hooks/hooks.json"),
+            serde_json::to_string_pretty(&serde_json::json!({
+                "hooks": { "UserPromptSubmit": [{ "hooks": [{
+                    "type": "command",
+                    "command": format!("{bin} hook codex-prompt"),
+                    "timeout": 120
+                }] }] }
+            }))?,
+        ),
+        (
+            plugin.join("skills/share/SKILL.md"),
+            format!(
+                "---\nname: share\ndescription: {ABOUT}\n---\n\n\
+                 Use this only when the user explicitly invoked it. Normally akashic's prompt hook answers\n\
+                 it before you see it; you are reading this because that hook is not approved (`/hooks`).\n\n\
+                 Run `{bin} share --yes` once. It uploads an encrypted copy of this conversation, so it\n\
+                 needs network access outside the sandbox. If the user wrote `no-code`, add `--no-code`.\n\
+                 Reply with only the command it printed, unchanged, in a code block. Run nothing else.\n"
+            ),
+        ),
+        (
+            // Uploading a conversation must be the user's decision, never the model's.
+            plugin.join("skills/share/agents/openai.yaml"),
+            format!(
+                "interface:\n  display_name: \"share\"\n  short_description: \"{ABOUT}\"\npolicy:\n  allow_implicit_invocation: false\n"
+            ),
+        ),
+    ];
+    for (path, text) in files {
+        std::fs::create_dir_all(path.parent().unwrap_or(&root))?;
+        std::fs::write(&path, text)?;
+    }
+    Ok(root)
+}
+
+fn codex(codex_home: &std::path::Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("codex")
+        .args(args)
+        .env("CODEX_HOME", codex_home)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .context("running codex")?;
+    if !out.status.success() {
+        bail!(
+            "codex {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+pub fn install_codex_plugin(
+    akashic_home: &std::path::Path,
+    codex_home: &std::path::Path,
+    dry_run: bool,
+) -> Result<String> {
+    if which("codex").is_none() {
+        return Ok("Codex is not installed; run `akashic setup` again if you add it".into());
+    }
+    if dry_run {
+        return Ok(format!(
+            "would write a Codex plugin to {} and install it (codex plugin marketplace add / plugin add akashic@akashic)",
+            codex_marketplace_dir(akashic_home).display()
+        ));
+    }
+    if codex(codex_home, &["plugin", "--help"]).is_err() {
+        return Ok("Codex: share with !akashic share (this version has no plugins)".into());
+    }
+    let root = write_codex_plugin(akashic_home)?;
+    codex(
+        codex_home,
+        &["plugin", "marketplace", "add", &root.to_string_lossy()],
+    )?;
+    codex(codex_home, &["plugin", "add", "akashic@akashic"])?;
+    Ok("Codex: type $share in a new session to get a link (approve the akashic hook when Codex asks, once)".into())
+}
+
+pub fn uninstall_codex_plugin(codex_home: &std::path::Path) -> Result<String> {
+    if which("codex").is_none() {
+        return Ok("Codex is not installed".into());
+    }
+    let note = match codex(codex_home, &["plugin", "remove", "akashic@akashic"]) {
+        Ok(_) => "removed the Codex plugin".to_string(),
+        Err(e) => format!("plugin: {e}"),
+    };
+    let _ = codex(codex_home, &["plugin", "marketplace", "remove", "akashic"]);
+    Ok(note)
+}
+
 // ---------------------------------------------------------------- shell: paste a link, press Enter
 
 const RC_MARKER: &str = "# akashic: open pasted akashic:// links";
@@ -597,12 +734,27 @@ pub fn doctor(cfg: &crate::config::Config) -> Vec<Check> {
         }
     }
     match which("codex") {
-        Some(_) => push(
-            Health::Ok,
-            "Codex",
-            "share with: !akashic share".into(),
-            None,
-        ),
+        Some(_) => {
+            let enabled = quiet_ok("codex", &["plugin", "list"]).is_some_and(|l| {
+                l.lines()
+                    .any(|l| l.starts_with("akashic@akashic") && l.contains("installed, enabled"))
+            });
+            if enabled {
+                push(
+                    Health::Ok,
+                    "Codex",
+                    "$share is available (if Codex asks, approve the akashic hook)".into(),
+                    None,
+                )
+            } else {
+                push(
+                    Health::Missing,
+                    "Codex",
+                    "the $share plugin is not enabled (!akashic share works without it)".into(),
+                    Some("akashic setup"),
+                )
+            }
+        }
         None => push(
             Health::Missing,
             "Codex",

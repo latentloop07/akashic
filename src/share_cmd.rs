@@ -337,44 +337,60 @@ pub fn share(cfg: &Config, a: ShareArgs) -> Result<()> {
     Ok(())
 }
 
-/// The prompt that triggers an in-session share in Claude Code.
-pub const CLAUDE_COMMAND: &str = "/akashic:share";
+/// `/akashic:share` in Claude Code, `$akashic:share` (or `$share`) in Codex, optionally followed by
+/// `no-code`. Codex's slash commands are built in, so there the command is a plugin skill, which
+/// may arrive as a markdown mention: `[$akashic:share](/path/SKILL.md)`.
+/// Returns whether to leave the code out; None for every other prompt.
+fn share_request(prompt: &str) -> Option<bool> {
+    let prompt = prompt.trim();
+    let (name, rest) = match prompt.strip_prefix('[') {
+        Some(mention) => {
+            let (name, rest) = mention.split_once("](")?;
+            (name, rest.split_once(')')?.1)
+        }
+        None => prompt.split_at(prompt.find(char::is_whitespace).unwrap_or(prompt.len())),
+    };
+    let no_code = rest
+        .split_whitespace()
+        .any(|f| matches!(f, "no-code" | "--no-code"));
+    match name {
+        "/akashic:share" | "$akashic:share" => Some(no_code),
+        // Unqualified, it could start an ordinary sentence ("$share is unset in deploy.sh").
+        "$share" if no_code || rest.trim().is_empty() => Some(no_code),
+        _ => None,
+    }
+}
 
-/// Claude Code `UserPromptSubmit` hook. Every prompt passes through here, so anything that is
-/// not `/akashic:share` returns immediately with no output (the prompt proceeds untouched).
-/// For `/akashic:share` the session is shared up to this point and the prompt is blocked, so the
-/// link appears without a model turn.
-pub fn claude_prompt_hook(cfg: &Config) -> Result<()> {
+/// `UserPromptSubmit` hook for Claude Code and Codex. Every prompt passes through here, so anything
+/// that is not a share request returns immediately with no output (the prompt proceeds untouched).
+/// A share request shares the session up to this point and blocks the prompt, so the link appears
+/// without a model turn.
+pub fn prompt_hook(cfg: &Config, codex: bool) -> Result<()> {
     let mut input = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
     let Ok(event) = serde_json::from_str::<serde_json::Value>(&input) else {
         return Ok(());
     };
-    let prompt = event["prompt"].as_str().unwrap_or("").trim();
-    let Some(rest) = prompt.strip_prefix(CLAUDE_COMMAND) else {
+    let Some(no_code) = share_request(event["prompt"].as_str().unwrap_or("")) else {
         return Ok(());
     };
-    if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
-        return Ok(());
-    }
-    let flags: Vec<&str> = rest.split_whitespace().collect();
-    let no_code = flags.iter().any(|f| matches!(*f, "no-code" | "--no-code"));
-    let session = event["session_id"].as_str().map(str::to_string);
-    let reason = match share_from_hook(cfg, session.as_deref(), no_code) {
+    let reason = match share_from_hook(cfg, event["session_id"].as_str(), no_code) {
         Ok(text) => text,
         Err(e) => format!("akashic: could not share this session: {e:#}"),
     };
-    let out = serde_json::json!({
-        "decision": "block",
-        "reason": reason,
-        "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": true },
-    });
+    let mut out = serde_json::json!({ "decision": "block", "reason": reason });
+    if !codex {
+        // Codex rejects hook output with fields it does not know.
+        out["hookSpecificOutput"] = serde_json::json!({
+            "hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": true
+        });
+    }
     println!("{out}");
     Ok(())
 }
 
 fn share_from_hook(cfg: &Config, session: Option<&str>, no_code: bool) -> Result<String> {
-    let session = session.context("Claude Code did not say which session this is")?;
+    let session = session.context("the agent did not say which session this is")?;
     let p = prepare(cfg, Some(session), no_code, false)?;
     let m = &p.built.bundle.manifest;
     let mut details = Vec::new();
@@ -778,6 +794,45 @@ pub fn unshare(code_or_id: &str) -> Result<()> {
         bail!("pass the share code or the id printed by `akashic share`");
     }
     transport::revoke(&id)?;
-    ui::ok(&format!("Revoked. The link for {id} no longer works."));
+    ui::ok(&format!(
+        "Revoked. The link for {id} stops working within a few minutes (GitHub caches it briefly)."
+    ));
     Ok(())
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::share_request;
+
+    #[test]
+    fn recognizes_share_requests() {
+        for p in [
+            "/akashic:share",
+            " $akashic:share ",
+            "$share",
+            "[$akashic:share](/a b/SKILL.md)",
+        ] {
+            assert_eq!(share_request(p), Some(false), "{p}");
+        }
+        for p in [
+            "/akashic:share no-code",
+            "$share --no-code",
+            "[$akashic:share](/x/SKILL.md) no-code",
+        ] {
+            assert_eq!(share_request(p), Some(true), "{p}");
+        }
+        for p in [
+            "",
+            "fix it",
+            "/share",
+            "/akashic:shared",
+            "$shared",
+            "$share is unset",
+            "say $share",
+            "[x",
+            "[$share](x",
+        ] {
+            assert_eq!(share_request(p), None, "{p}");
+        }
+    }
 }
