@@ -7,6 +7,9 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "install.sh", ".github/workflows/pages.yml"]
+  # Daily, to refresh the download count behind the README badge.
+  schedule:
+    - cron: "41 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -29,6 +32,22 @@ jobs:
       # One script, three addresses: `install` (install / update), `open` (what shares send),
       # and `install.sh` (older docs).
       - run: for f in install open install.sh; do cp install.sh "site/$f"; done
+      # downloads.json feeds the README badge (shields.io endpoint format). Only the binaries are
+      # counted, not their checksums or other release files. If GitHub's API fails, keep the
+      # published number; a badge must never block a deploy.
+      - name: Count downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if n=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq '.[].assets[] | select(.name | endswith(".tar.gz")) | .download_count' \
+              | awk '{ s += $1 } END { if (!NR) exit 1; print s }'); then
+            echo "{\"schemaVersion\":1,\"label\":\"downloads\",\"message\":\"$n\",\"color\":\"blue\"}" > site/downloads.json
+          else
+            curl -fsSL https://luna-prompts.github.io/akashic/downloads.json -o site/downloads.json || true
+          fi
+          cat site/downloads.json || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
