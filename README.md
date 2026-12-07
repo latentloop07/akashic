@@ -10,6 +10,7 @@
 
 [![CI](https://github.com/luna-prompts/akashic/actions/workflows/ci.yml/badge.svg)](https://github.com/luna-prompts/akashic/actions/workflows/ci.yml)
 [![Live compatibility](https://github.com/luna-prompts/akashic/actions/workflows/live.yml/badge.svg)](https://github.com/luna-prompts/akashic/actions/workflows/live.yml)
+[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fluna-prompts.github.io%2Fakashic%2Fdownloads.json)](https://github.com/luna-prompts/akashic/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Platforms: macOS · Linux](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux-lightgrey)
 
